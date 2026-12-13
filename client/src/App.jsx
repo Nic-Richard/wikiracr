@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { MotionProvider } from './lib/MotionContext';
 import { GamePreferencesProvider } from './lib/GamePreferencesContext';
 import MotionToggle from './components/MotionToggle';
+import SignInNotice from './components/SignInNotice';
 import Home from './pages/Home';
 import Menu from './pages/Menu';
 import Game from './pages/Game';
@@ -116,6 +117,7 @@ export default function App() {
         </Routes>
         </div>
         {NATIVE_APP ? <NativeShell /> : <MotionToggle />}
+        <SignInNotice />
         </GamePreferencesProvider>
       </MotionProvider>
     </BrowserRouter>

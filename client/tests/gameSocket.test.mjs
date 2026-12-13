@@ -94,20 +94,12 @@ test('a connection that lost its seat does not take it back', async () => {
 });
 
 test('every connection asks for a fresh sign-in token', async () => {
-  const created = [];
-  const source = readFileSync(new URL('../src/lib/socket.js', import.meta.url), 'utf8')
-    .replace(/^import .*$/gm, '').replace(/^export /gm, '').replace('import.meta.env.VITE_SERVER_URL', 'null');
-  const context = vm.createContext({
-    NATIVE_APP: false, API_ORIGIN: '', window: { location: { origin: 'http://test' } },
-    io: (_url, options) => { const s = { connected: false, auth: options.auth, connect() {} }; created.push(s); return s; },
-  });
-  vm.runInContext(source, context);
+  const { connectSocket, auth } = socketModule();
   let issued = 0;
-  context.connectSocket({ userId: 'ann' }, async () => `token${++issued}`);
-  const auth = () => new Promise(resolve => created[0].auth(resolve));
+  connectSocket({ userId: 'ann' }, async () => `token${++issued}`);
   assert.equal((await auth()).token, 'token1');
   assert.equal((await auth()).token, 'token2');
-  context.connectSocket({ userId: null, username: 'Guest' }, async () => `token${++issued}`);
+  connectSocket({ userId: null, username: 'Guest' }, async () => `token${++issued}`);
   assert.equal((await auth()).token, null);
   assert.equal(issued, 2);
 });
@@ -159,15 +151,95 @@ test('rejoining on the round summary shows it with the continue votes', async ()
   assert.equal(f.state.setIHaveContinued, true);
 });
 
-test('losing a seat is explained, but a bad code still reads as one', async () => {
-  const f = fixture();
-  await f.start();
-  f.fail('Room not found');
-  f.socket.emit('connect');
-  assert.equal(f.state.setPhase, 'seat-lost');
+test('losing a seat is explained, but other join errors are shown as they are', async () => {
+  const rejoin = async (error, phase = 'playing') => {
+    const f = fixture();
+    await f.start();
+    f.fail(error);
+    f.socket.emit('connect');
+    return { phase: f.state.setPhase(phase), message: f.state.setJoinError };
+  };
+  assert.equal((await rejoin('Room not found')).phase, 'seat-lost');
+  assert.equal((await rejoin('Game already in progress')).phase, 'seat-lost');
+  assert.deepEqual(await rejoin('Room is full'), { phase: 'join-error', message: 'Room is full' });
+  assert.equal((await rejoin('This match has ended', 'results')).phase, 'results');
+
   const stranger = fixture();
   stranger.fail('Room not found');
   await stranger.start();
-  assert.equal(stranger.state.setPhase, 'join-error');
+  assert.equal(stranger.state.setPhase('loading'), 'join-error');
   assert.equal(stranger.state.setJoinError, 'Room not found');
+});
+
+test('results remember which player you were', async () => {
+  const f = fixture();
+  await f.start();
+  f.socket.emit('game-over', { players: [] });
+  assert.equal(f.state.setResults.mySocketId, 'current-socket');
+});
+
+test('a round can start for someone who missed the countdown', async () => {
+  const f = fixture();
+  await f.start();
+  f.socket.emit('game-started', { pair: { startTitle: 'Alpha', endTitle: 'Charlie', pathLength: 2 }, startTime: 1, roundNum: 2, maxRounds: 3 });
+  assert.deepEqual({ ...f.state.setPair }, { startTitle: 'Alpha', endTitle: 'Charlie', pathLength: 2 });
+  assert.equal(f.state.setPhase, 'playing');
+});
+
+function socketModule() {
+  const created = [];
+  const source = readFileSync(new URL('../src/lib/socket.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace(/^export /gm, '').replace('import.meta.env.VITE_SERVER_URL', 'null');
+  const context = vm.createContext({
+    NATIVE_APP: false, API_ORIGIN: '', window: { location: { origin: 'http://test' } }, setTimeout: fn => setImmediate(fn),
+    io: (_url, options) => { const s = { connected: false, active: true, auth: options.auth, connect() {} }; created.push(s); return s; },
+  });
+  vm.runInContext(source, context);
+  return { ...context, auth: () => new Promise(resolve => created[0].auth(resolve)) };
+}
+
+test('a sign-in token that fails to load is retried before connecting', async () => {
+  const { connectSocket, auth } = socketModule();
+  const results = [() => { throw new Error('offline'); }, () => null, () => 'fresh'];
+  connectSocket({ userId: 'ann' }, async () => results.shift()());
+  assert.equal((await auth()).token, 'fresh');
+});
+
+test('an unconfirmed sign-in is reported while it keeps trying', async () => {
+  const { connectSocket, auth, watchSignIn, isSignInUnconfirmed } = socketModule();
+  let tries = 0;
+  const shownAt = [];
+  watchSignIn(() => shownAt.push([tries, isSignInUnconfirmed()]));
+  connectSocket({ userId: 'ann' }, async () => { tries += 1; return tries > 12 ? 'late' : null; });
+  assert.equal((await auth()).token, 'late');
+  assert.deepEqual(shownAt, [[10, true], [13, false]]);
+});
+
+test('continuing as a guest lasts until the next page connects', async () => {
+  const { connectSocket, auth, watchSignIn, isSignInUnconfirmed, continueAsGuest } = socketModule();
+  let token = null;
+  connectSocket({ userId: 'ann', username: 'Ann' }, async () => token);
+  watchSignIn(() => { if (isSignInUnconfirmed()) continueAsGuest(); });
+  const guest = await auth();
+  assert.equal(guest.user.userId, null);
+  assert.equal(guest.user.username, 'Guest');
+  assert.equal(isSignInUnconfirmed(), false);
+
+  token = 'back';
+  assert.equal((await auth()).token, null);
+  connectSocket({ userId: 'ann', username: 'Ann' }, async () => token);
+  assert.equal((await auth()).token, 'back');
+});
+
+test('only the newest connection attempt sends its sign-in token', async () => {
+  const { connectSocket, auth } = socketModule();
+  const pending = [];
+  connectSocket({ userId: 'ann' }, () => new Promise(resolve => pending.push(resolve)));
+  let staleSent = false;
+  auth().then(() => { staleSent = true; });
+  const newest = auth();
+  pending[0]('old');
+  pending[1]('new');
+  assert.equal((await newest).token, 'new');
+  assert.equal(staleSent, false);
 });

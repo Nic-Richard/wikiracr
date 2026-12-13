@@ -120,6 +120,7 @@ export default function Game() {
 
   const currentArticle = navHist[histIdx] ?? '';
   const socketId       = socketRef.current?.id ?? mySocketId;
+  const resultsId      = isSolo ? 'me' : (results?.mySocketId ?? socketId);
   const isHost         = roomState?.hostSocketId === socketId;
 
   useEffect(() => {
@@ -448,7 +449,7 @@ export default function Game() {
 
   useEffect(() => {
     if (phase !== 'results' || !results) return;
-    const myPlayer = results.players.find(p => p.socketId === (isSolo ? 'me' : socketId));
+    const myPlayer = results.players.find(p => p.socketId === resultsId);
     const targetByMode = {
       classic:  myPlayer?.roundWins ?? 0,
       score:    myPlayer?.totalScore ?? 0,
@@ -472,7 +473,7 @@ export default function Game() {
 
   useEffect(() => {
     if (phase !== 'results' || !results) return;
-    const myPlayer = results.players.find(p => p.socketId === (isSolo ? 'me' : socketId));
+    const myPlayer = results.players.find(p => p.socketId === resultsId);
     const maxLen   = Math.max((myPlayer?.path?.length || 0), (results.pair?.optimalPath?.length || 0)) + 1;
     let n = 0;
     const id = setInterval(() => { n++; setPathReveal(n); if (n >= maxLen) clearInterval(id); }, 260);
@@ -649,8 +650,7 @@ export default function Game() {
   }
 
   if (phase === 'results' && results) {
-    const myId      = isSolo ? 'me' : socketId;
-    const myPlayer  = results.players.find(p => p.socketId === myId);
+    const myPlayer  = results.players.find(p => p.socketId === resultsId);
     const optPath   = results.pair?.optimalPath || [];
     const optClicks = results.pair?.optimalClicks ?? (optPath.length - 1);
     const timedOut  = isSolo ? results.timedOut : !!myPlayer?.gaveUp;
@@ -662,7 +662,7 @@ export default function Game() {
           myPlayer={myPlayer}
           displayScore={displayScore}
           maxRounds={mpMaxRounds}
-          mySocketId={socketId}
+          mySocketId={resultsId}
           motion={motion}
           isHost={isHost}
           onRematch={hostRematch}

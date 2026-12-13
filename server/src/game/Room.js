@@ -323,8 +323,7 @@ class Room {
     const optimalPath   = JSON.parse(this.pair.optimal_path);
     const optimalClicks = optimalPath.length - 1;
     const { mode }      = this.options;
-    // Dropping out can't dodge a round in the modes where missing one would help.
-    const racers        = ['clicks', 'speedrun', 'knockout'].includes(mode) ? this.contenders() : this.activePlayers();
+    const racers        = this.contenders();
     const finishers     = racers.filter(p => p.reachedEnd);
     const added         = new Map();
 
@@ -433,7 +432,9 @@ class Room {
     }
 
     if (matchOver) {
-      for (const p of this.activePlayers()) p.completedMatch = true;
+      for (const p of this.contenders()) {
+        if (!p.disconnected || p.reachedEnd) p.completedMatch = true;
+      }
     }
 
     return { matchOver, eliminatedThisRound };

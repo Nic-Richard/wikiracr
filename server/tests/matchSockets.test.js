@@ -11,6 +11,8 @@ function stub(file, exports) {
 const pair = { start_title: 'Alpha', end_title: 'Charlie', path_length: 2, optimal_path: '["Alpha","Bravo","Charlie"]' };
 stub('../src/db', { getPair: () => pair, isChatBanned: () => false });
 stub('../src/lib/alerts', { sendAlert() {} });
+let linkCheck = async () => true;
+stub('../src/game/validator', { isValidLink: (from, to) => linkCheck(from, to) });
 stub('../src/lib/socketAuth', {
   resolveSocketUser: async auth => ({ userId: auth.account || null, username: auth.account || 'Guest', isPro: false }),
 });
@@ -158,4 +160,30 @@ test('rejoining on the round summary brings it back, votes included', async () =
   assert.deepEqual(second.roundOver.continued, { count: 1, required: 2, mine: false });
   await new Promise(resolve => otherBack.emit('continue-round', resolve));
   assert.equal(room.state, 'countdown');
+});
+
+test('a link only counts from the page it was checked against', async () => {
+  const { code, host } = await startedMatch('ann', 'bob');
+  const room = gm.getRoom(code);
+  room.startRound(pair);
+  const waiting = [];
+  linkCheck = () => new Promise(resolve => waiting.push(() => resolve(true)));
+  const checks = async count => { while (waiting.length < count) await new Promise(resolve => setTimeout(resolve, 5)); };
+  try {
+    const clicks = [ask(host, 'click-link', { to: 'Bravo' }), ask(host, 'click-link', { to: 'Delta' })];
+    await checks(2);
+    waiting.splice(0).forEach(finish => finish());
+    assert.deepEqual((await Promise.all(clicks)).map(reply => reply.ok), [true, false]);
+    assert.deepEqual(room.players.get(host.id).path, ['Alpha', 'Bravo']);
+
+    const late = ask(host, 'click-link', { to: 'Charlie' });
+    await checks(1);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    room.startRound(pair);
+    waiting.splice(0).forEach(finish => finish());
+    assert.equal((await late).ok, false);
+    assert.deepEqual(room.players.get(host.id).path, ['Alpha']);
+  } finally {
+    linkCheck = async () => true;
+  }
 });

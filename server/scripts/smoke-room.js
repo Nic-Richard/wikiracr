@@ -798,6 +798,17 @@ matchTest('a match that is played out is not marked as a forfeit', {}, async m =
   assert.strictEqual(payload.byForfeit, false);
 });
 
+matchTest('finishing the deciding round and then dropping keeps the win', RANKED, async m => {
+  player(m.room, 'live1').roundWins = 2;
+  m.reach('live1');
+  m.drop('live1');
+  await m.wait(5);
+  m.reach('live2');
+  assert.strictEqual(lastRound(m.room).winnerSocketId, 'live1');
+  await m.wait(60);
+  assertEndedOnce(m, ['u1 beat u2']);
+});
+
 (async () => {
   let passed = 0;
 

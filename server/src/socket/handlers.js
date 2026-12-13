@@ -197,14 +197,18 @@ function setupSocketHandlers(io) {
         const player = room.players.get(socket.id);
         if (!player || player.finished || player.eliminated) return cb?.({ ok: false });
 
-        const valid = await isValidLink(player.currentArticle, to);
+        const from = player.currentArticle;
+        const roundStart = room.startTime;
+        const valid = await isValidLink(from, to);
         if (valid === null) return cb?.({ ok: false, retry: true, error: 'Could not check that link. Try again.' });
         if (!valid) {
-          socket.emit('link-invalid', { from: player.currentArticle, to });
+          socket.emit('link-invalid', { from, to });
           return cb?.({ ok: false, error: 'Invalid link' });
         }
 
-        const result = gm.handleClick(io, socket.id, to);
+        const moved = player.currentArticle !== from || room.startTime !== roundStart;
+        const result = moved ? null : gm.handleClick(io, socket.id, to);
+        if (!result) return cb?.({ ok: false, retry: true, error: 'You had already moved on. Try again.' });
         cb?.({ ok: true, result });
       } catch (err) {
         log.error('[click-link] unhandled error:', err);

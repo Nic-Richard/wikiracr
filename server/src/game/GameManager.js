@@ -296,7 +296,7 @@ function startPlaying(io, room, pair, consumesRoundSlot) {
   }
 
   io.to(room.code).emit('game-started', {
-    pair: { startTitle: pair.start_title, endTitle: pair.end_title },
+    pair: { startTitle: pair.start_title, endTitle: pair.end_title, pathLength: pair.path_length },
     startTime: room.startTime,
     roundNum:  room.roundNum,
     maxRounds: room.maxRounds,

@@ -6,6 +6,27 @@ const GUEST_USER = { userId: null, username: 'Guest', isPro: false };
 
 let socket = null;
 let authKey = '';
+let authAttempt = 0;
+const TOKEN_TRIES = 10;
+let playAsGuest = false;
+let connectAsGuest = null;
+let signInUnconfirmed = false;
+const signInWatchers = new Set();
+
+function setSignInUnconfirmed(value) {
+  signInUnconfirmed = value;
+  signInWatchers.forEach(notify => notify());
+}
+
+export function watchSignIn(notify) {
+  signInWatchers.add(notify);
+  return () => signInWatchers.delete(notify);
+}
+export function isSignInUnconfirmed() { return signInUnconfirmed; }
+export function continueAsGuest() {
+  playAsGuest = true;
+  connectAsGuest?.();
+}
 export function resumeSocket() { if (socket && !socket.connected) socket.connect(); }
 
 function makeAuth(user = null) {
@@ -34,10 +55,29 @@ export function connectSocket(user, getToken) {
     s.disconnect();
   }
 
+  if (!s.connected) playAsGuest = false;
+
   // Sign-in tokens expire within about a minute, so each reconnect needs a new one.
-  s.auth = callback => {
-    if (!auth.user?.userId) return callback(auth);
-    getToken().then(token => callback({ ...auth, token })).catch(() => callback(auth));
+  // Connecting without one makes a signed-in player a guest, which loses their seat.
+  s.auth = async callback => {
+    const attempt = ++authAttempt;
+    const send = data => {
+      if (attempt !== authAttempt) return;
+      authAttempt += 1;
+      setSignInUnconfirmed(false);
+      callback(data);
+    };
+    connectAsGuest = () => send(makeAuth());
+    if (!auth.user.userId || playAsGuest) return send(playAsGuest ? makeAuth() : auth);
+
+    for (let tries = 1; attempt === authAttempt; tries += 1) {
+      const token = await getToken().catch(() => null);
+      if (token) return send({ ...auth, token });
+      if (attempt !== authAttempt) return;
+      if (!s.active) return setSignInUnconfirmed(false);
+      if (tries === TOKEN_TRIES) setSignInUnconfirmed(true);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
   };
   authKey = nextKey;
   if (!s.connected) s.connect();

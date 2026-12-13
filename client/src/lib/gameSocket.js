@@ -16,6 +16,14 @@ function saveSeat(code, token) {
   try { sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code, token })); } catch {}
 }
 
+const MATCH_GONE = 'The match ended or the room closed while you were away.';
+const SEAT_LOST = {
+  'Room not found':           MATCH_GONE,
+  'This match has ended':     MATCH_GONE,
+  'This match is private.':   MATCH_GONE,
+  'Game already in progress': 'You were knocked out or away too long, so you can\u2019t rejoin.',
+};
+
 export async function connectMultiplayerRoom({
   user, isPro, getToken, navigate, code, isCancelled = () => false,
   socketRef, startTimeRef,
@@ -82,6 +90,7 @@ export async function connectMultiplayerRoom({
 
   socket.on('game-started', ({ pair: p, startTime, roundNum: rn, maxRounds: mr }) => {
     startTimeRef.current = startTime;
+    setPair(p);
     setNavHist([p.startTitle]);
     setHistIdx(0);
     setClicks(0);
@@ -143,7 +152,7 @@ export async function connectMultiplayerRoom({
   });
 
   socket.on('game-over', res => {
-    setResults(res);
+    setResults({ ...res, mySocketId: socket.id });
     setPathReveal(0);
     setDisplayScore(0);
     setRoundBanner(null);
@@ -186,15 +195,9 @@ export async function connectMultiplayerRoom({
     if (err || !response?.ok) {
       const { error, message } = response || {};
       if (error === 'ACCOUNT_REQUIRED') { setPhase('signin-required'); return; }
-      if (!err && hadSeat) {
-        setJoinError(error === 'Game already in progress'
-          ? 'You were knocked out or away too long, so you can\u2019t rejoin.'
-          : 'The match ended or the room closed while you were away.');
-        setPhase('seat-lost');
-        return;
-      }
-      setJoinError(err ? 'Connection timed out, please try again' : (message || error || 'Could not join this room'));
-      setPhase('join-error');
+      const seatLost = hadSeat && SEAT_LOST[error];
+      setJoinError(err ? 'Connection timed out, please try again' : (seatLost || message || error || 'Could not join this room'));
+      setPhase(prev => (prev === 'results' ? prev : seatLost ? 'seat-lost' : 'join-error'));
       return;
     }
     const { state } = response;
