@@ -59,7 +59,10 @@ function setupSocketHandlers(io) {
 
         const reconnected = gm.attemptReconnect(io, socket, requestedCode);
         if (reconnected?.room) {
-          return cb?.({ ok: true, state: reconnected.room.getPublicState() });
+          cb?.({ ok: true, state: reconnected.room.getPublicState() });
+          // The client's join reply sets its screen, so the result has to come after it.
+          gm.endIfOneLeft(io, reconnected.room);
+          return;
         }
 
         const already = gm.getRoomBySocket(socket.id);

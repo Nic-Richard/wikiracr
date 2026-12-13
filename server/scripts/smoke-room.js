@@ -2,6 +2,7 @@
 
 const assert = require('assert');
 const path = require('path');
+const { mock } = require('node:test');
 
 const dbPath = path.resolve(__dirname, '../src/db.js');
 const pair = {
@@ -11,6 +12,7 @@ const pair = {
   path_length: 2,
   optimal_path: JSON.stringify(['Alpha', 'Bravo', 'Charlie']),
 };
+const eloWrites = [];
 require.cache[dbPath] = {
   id: dbPath,
   filename: dbPath,
@@ -18,10 +20,13 @@ require.cache[dbPath] = {
   exports: {
     getPair: () => pair,
     getCustomPair: () => pair,
-    applyEloResult: (winner, loser) => ({
-      winner: { ...winner, before: 1200, after: 1216, delta: 16, isPlacement: false },
-      loser: { ...loser, before: 1200, after: 1184, delta: -16, isPlacement: false },
-    }),
+    applyEloResult: (winner, loser) => {
+      eloWrites.push(`${winner.userId} beat ${loser.userId}`);
+      return {
+        winner: { ...winner, before: 1200, after: 1216, delta: 16, isPlacement: false },
+        loser: { ...loser, before: 1200, after: 1184, delta: -16, isPlacement: false },
+      };
+    },
   },
 };
 
@@ -108,6 +113,55 @@ const tests = [];
 
 function test(name, fn) {
   tests.push({ name, fn });
+}
+
+function matchTest(name, options, fn) {
+  test(name, async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+    try {
+      eloWrites.length = 0;
+      const io = makeIo();
+      const ids = Array.from({ length: options.maxPlayers ?? 2 }, (_, i) => `live${i + 1}`);
+      const user = i => ({ userId: `u${i + 1}`, username: `Player ${i + 1}` });
+      const room = gm.createRoom(ids[0], user(0), options);
+      ids.slice(1).forEach((id, i) => gm.joinRoom(room.code, id, user(i + 1)));
+
+      const m = {
+        io, room,
+        count: event => io.events.filter(e => e.event === event).length,
+        async wait(seconds) {
+          for (let i = 0; i < seconds * 2; i += 1) {
+            mock.timers.tick(500);
+            for (let j = 0; j < 5; j += 1) await Promise.resolve();
+          }
+        },
+        drop: id => gm.handleDisconnect(io, id),
+        reach: id => gm.handleClick(io, id, 'Charlie'),
+        endRoundWonBy(id) {
+          m.reach(id);
+          for (const p of room.activePlayers()) p.finished = true;
+          gm.finishCurrentRound(io, room.code);
+        },
+        rejoin(oldId, newId) {
+          const { userId } = player(room, oldId);
+          assert(gm.attemptReconnect(io, { id: newId, user: { userId }, join() {} }, room.code));
+          gm.endIfOneLeft(io, room);
+        },
+      };
+      await gm.startGame(io, room.code, ids[0]);
+      await m.wait(3);
+      assert.strictEqual(room.state, 'playing');
+      await fn(m);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+}
+
+function assertEndedOnce(m, elo) {
+  assert.strictEqual(m.room.state, 'results');
+  assert.strictEqual(m.count('game-over'), 1);
+  assert.deepStrictEqual(eloWrites, elo);
 }
 
 test('additive scoring keeps click and time value independent', () => {
@@ -329,6 +383,135 @@ test('account erasure removes active and departed player snapshots without remov
   assert.strictEqual(room.players.has('erase-two'), true);
   assert.strictEqual(room.roundHistory[0].winnerSocketId, null);
   assert.strictEqual([...room.playerAccounts.values()].includes('erase-user'), false);
+});
+
+const RANKED = { ranked: true };
+
+matchTest('loser leaving the final summary pays Elo once', RANKED, async m => {
+  player(m.room, 'live1').roundWins = 2;
+  m.endRoundWonBy('live1');
+  m.drop('live2');
+  await m.wait(60);
+  assertEndedOnce(m, ['u1 beat u2']);
+});
+
+matchTest('winner leaving the final summary keeps the win', RANKED, async m => {
+  player(m.room, 'live1').roundWins = 2;
+  m.endRoundWonBy('live1');
+  m.drop('live1');
+  await m.wait(60);
+  assertEndedOnce(m, ['u1 beat u2']);
+});
+
+matchTest('a forfeit during the round summary ends the match for good', RANKED, async m => {
+  m.drop('live2');
+  await m.wait(15);
+  m.reach('live1');
+  assert.strictEqual(m.room.state, 'round-over');
+  await m.wait(60);
+  assertEndedOnce(m, ['u1 beat u2']);
+});
+
+matchTest('a forfeit during the countdown ends the match for good', RANKED, async m => {
+  m.drop('live2');
+  await m.wait(28);
+  m.reach('live1');
+  gm.handleContinueVote(m.io, 'live1');
+  assert.strictEqual(m.room.state, 'countdown');
+  await m.wait(60);
+  assertEndedOnce(m, ['u1 beat u2']);
+  assert.strictEqual(m.count('game-started'), 1);
+});
+
+matchTest('a forfeit during the skip pause ends the match for good', RANKED, async m => {
+  m.drop('live2');
+  await m.wait(29);
+  gm.handleSkipVote(m.io, 'live1');
+  assert.strictEqual(m.count('round-skipped'), 1);
+  await m.wait(60);
+  assertEndedOnce(m, ['u1 beat u2']);
+  assert.strictEqual(m.count('game-countdown'), 1);
+});
+
+matchTest('both players dropping for good changes no Elo', RANKED, async m => {
+  m.drop('live1');
+  await m.wait(10);
+  m.drop('live2');
+  await m.wait(25);
+  assert.strictEqual(m.room.state, 'playing');
+  await m.wait(60);
+  assertEndedOnce(m, []);
+});
+
+matchTest('the second player to drop wins by returning in time', RANKED, async m => {
+  m.drop('live1');
+  await m.wait(10);
+  m.drop('live2');
+  await m.wait(25);
+  m.rejoin('live2', 'live2-new');
+  await m.wait(60);
+  assertEndedOnce(m, ['u2 beat u1']);
+});
+
+matchTest('both players returning in time carry on with the match', RANKED, async m => {
+  m.drop('live1');
+  m.drop('live2');
+  await m.wait(10);
+  m.rejoin('live1', 'live1-new');
+  m.rejoin('live2', 'live2-new');
+  await m.wait(60);
+  assert.strictEqual(m.room.state, 'playing');
+  assert.strictEqual(m.count('game-over'), 0);
+  assert.deepStrictEqual(eloWrites, []);
+});
+
+matchTest('a forfeit leaves the remaining players racing', { maxPlayers: 3 }, async m => {
+  m.drop('live3');
+  await m.wait(31);
+  assert.strictEqual(m.room.state, 'playing');
+  assert.strictEqual(player(m.room, 'live3').eliminated, true);
+  assert.strictEqual(m.count('game-over'), 0);
+});
+
+matchTest('a knocked-out player leaving keeps their placement', { mode: 'knockout', maxPlayers: 4 }, async m => {
+  m.room.recordElimination(player(m.room, 'live4'));
+  m.room.recordElimination(player(m.room, 'live3'));
+  m.drop('live4');
+  await m.wait(31);
+  assert.strictEqual(player(m.room, 'live4').eliminationOrder, 1);
+  assert.strictEqual(m.count('player-eliminated'), 0);
+});
+
+matchTest('a knockout round can time out while everyone is disconnected', { mode: 'knockout', timeout: 20 }, async m => {
+  m.drop('live1');
+  m.drop('live2');
+  await m.wait(60);
+  assertEndedOnce(m, []);
+});
+
+matchTest('continue votes do nothing while a skip is loading', {}, async m => {
+  gm.handleSkipVote(m.io, 'live1');
+  gm.handleSkipVote(m.io, 'live2');
+  assert.strictEqual(gm.handleContinueVote(m.io, 'live1'), null);
+  assert.strictEqual(gm.handleContinueVote(m.io, 'live2'), null);
+  await m.wait(10);
+  assert.strictEqual(m.room.roundNum, 1);
+  assert.strictEqual(m.count('game-started'), 2);
+});
+
+matchTest('rematch waits for the match to end and starts clean', {}, async m => {
+  assert.ok(gm.rematch(m.io, m.room.code, 'live1').error);
+  assert.strictEqual(m.room.state, 'playing');
+  player(m.room, 'live1').roundWins = 2;
+  m.endRoundWonBy('live1');
+  await m.wait(20);
+  assert.strictEqual(m.room.state, 'results');
+  assert.strictEqual(gm.rematch(m.io, m.room.code, 'live1').ok, true);
+  await gm.startGame(m.io, m.room.code, 'live1');
+  await m.wait(60);
+  assert.strictEqual(m.room.state, 'playing');
+  assert.strictEqual(m.room.roundNum, 1);
+  assert.strictEqual(m.room.pendingMatchOver, false);
 });
 
 (async () => {

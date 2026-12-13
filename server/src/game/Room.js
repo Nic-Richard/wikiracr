@@ -13,7 +13,7 @@ class Room {
     this.state        = 'lobby';
     this.pair         = null;
     this.startTime    = null;
-    this.endTimer     = null;
+    this.phaseTimer   = null;
     this.createdAt    = Date.now();
 
     this.roundNum     = 0;
@@ -22,7 +22,6 @@ class Room {
     this.skipVotes    = new Set();
     this.skipsUsed    = 0;
     this.continueVotes = new Set();
-    this.continueTimer = null;
     this.pendingMatchOver = false;
     this.sprintExpiresAt = null;
     this.lobbyAutoStartAt = null;
@@ -80,8 +79,32 @@ class Room {
       disconnected:     false,
       ready:            false,
       gaveUp:           false,
+      completedMatch:   false,
     });
     return true;
+  }
+
+  enterPhase(state) {
+    this.cancelPhaseTimer();
+    this.state = state;
+  }
+
+  schedulePhaseEnd(ms, fn) {
+    this.cancelPhaseTimer();
+    const phase = this.state;
+    this.phaseTimer = setTimeout(() => {
+      this.phaseTimer = null;
+      if (this.state === phase) fn();
+    }, ms);
+  }
+
+  cancelPhaseTimer() {
+    if (this.phaseTimer) clearTimeout(this.phaseTimer);
+    this.phaseTimer = null;
+  }
+
+  inMatch() {
+    return this.state !== 'lobby' && this.state !== 'results';
   }
 
   toggleReady(socketId) {
@@ -123,6 +146,7 @@ class Room {
     this.roundHistory = [];
     this.eliminationCounter = 0;
     this.skipsUsed    = 0;
+    this.pendingMatchOver = false;
     for (const player of this.players.values()) {
       player.roundWins        = 0;
       player.totalScore       = 0;
@@ -134,6 +158,7 @@ class Room {
       player.eliminated       = false;
       player.eliminationOrder = null;
       player.disconnected     = false;
+      player.completedMatch   = false;
     }
   }
 
@@ -146,9 +171,18 @@ class Room {
     return Array.from(this.players.values()).filter(p => !p.eliminated && !p.disconnected);
   }
 
+  // Includes players still inside their disconnect grace period.
+  contenders() {
+    return Array.from(this.players.values()).filter(p => !p.eliminated);
+  }
+
+  isOut(player) {
+    return player.eliminated || (player.disconnected && !player.completedMatch);
+  }
+
   _resetRoundState(pair) {
+    this.enterPhase('playing');
     this.pair      = pair;
-    this.state     = 'playing';
     this.startTime = Date.now();
     this.skipVotes.clear();
     this.sprintExpiresAt = null;
@@ -321,6 +355,7 @@ class Room {
         break;
       }
       case 'knockout': {
+        if (!active.length) break;
         if (topScorers.length === 1) winnerSocketId = topScorers[0].socketId;
 
         const sorted      = [...active].sort((a, b) => b.score - a.score);
@@ -366,17 +401,20 @@ class Room {
       matchOver = this.roundNum >= this.options.rounds;
     }
 
+    if (matchOver) {
+      for (const p of this.activePlayers()) p.completedMatch = true;
+    }
+
     return { matchOver, eliminatedThisRound };
   }
 
   resetForRematch() {
-    this.state        = 'lobby';
+    this.enterPhase('lobby');
     this.pair         = null;
     this.startTime    = null;
     this.roundNum     = 0;
     this.roundHistory = [];
     this.eliminationCounter = 0;
-    if (this.endTimer) clearTimeout(this.endTimer);
     for (const player of this.players.values()) {
       player.currentArticle   = null;
       player.path             = [];
@@ -439,8 +477,8 @@ class Room {
 
   compareFn() {
     const activeFirst = (a, b) => {
-      const aOut = a.eliminated || a.disconnected;
-      const bOut = b.eliminated || b.disconnected;
+      const aOut = this.isOut(a);
+      const bOut = this.isOut(b);
       if (aOut !== bOut) return aOut ? 1 : -1;
       return 0;
     };
@@ -474,6 +512,7 @@ class Room {
       eliminated:  p.eliminated,
       eliminationOrder: p.eliminationOrder,
       disconnected: p.disconnected,
+      completedMatch: p.completedMatch,
     }));
     arr.sort(this.compareFn());
     return arr;
@@ -503,6 +542,7 @@ class Room {
       eliminationOrder: p.eliminationOrder,
       gaveUp:      p.gaveUp,
       disconnected: p.disconnected,
+      completedMatch: p.completedMatch,
     }));
 
     players.sort(this.compareFn());

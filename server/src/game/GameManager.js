@@ -24,7 +24,7 @@ function applyEloIfEligible(room, results) {
 
   const winner = results.players.find(p => p.socketId === results.winnerSocketId);
   const loser  = results.players.find(p => p.socketId !== results.winnerSocketId);
-  if (!winner?.userId || !loser?.userId) return results;
+  if (!winner?.userId || !loser?.userId || room.isOut(winner)) return results;
 
   const eloResult = applyEloResult(
     { userId: winner.userId, username: winner.username },
@@ -68,13 +68,13 @@ function clearLobbyStartTimer(code) {
   if (room) room.lobbyAutoStartAt = null;
 }
 
-async function startMatchmakingRoom(io, code) {
+function startMatchmakingRoom(io, code) {
   const room = rooms.get(code);
   if (!room || room.state !== 'lobby' || !room.options.matchmaking) return;
   if (room.players.size < 2) return closeMatchmakingLobby(io, code, 'Opponent left before the match started.');
   clearLobbyStartTimer(code);
   room.startMatch();
-  await startNextRound(io, code);
+  startNextRound(io, code);
 }
 
 function armMatchmakingStartTimer(io, code, ms = 30000) {
@@ -111,12 +111,42 @@ function leaveRoom(socketId, io = null) {
     return io ? closeMatchmakingLobby(io, code, 'Opponent left before the match started.') : { code, roomEmpty: true };
   }
   if (room.players.size === 0) {
-    if (room.endTimer) clearTimeout(room.endTimer);
+    room.cancelPhaseTimer();
     clearLobbyStartTimer(code);
     rooms.delete(code);
     return { code, roomEmpty: true };
   }
   return { code, room };
+}
+
+function clearDisconnectTimer(code, socketId) {
+  const timerKey = `${code}:${socketId}`;
+  clearTimeout(disconnectTimers.get(timerKey));
+  disconnectTimers.delete(timerKey);
+}
+
+function endMatch(io, room) {
+  if (!room.inMatch()) return;
+  for (const player of room.players.values()) {
+    clearDisconnectTimer(room.code, player.socketId);
+    if (player.disconnected) socketToRoom.delete(player.socketId);
+  }
+
+  if (!room.pair) {
+    room.resetForRematch();
+    io.to(room.code).emit('room-updated', room.getPublicState());
+    return;
+  }
+  room.enterPhase('results');
+  io.to(room.code).emit('game-over', applyEloIfEligible(room, room.getResults()));
+}
+
+function endIfOneLeft(io, room) {
+  if (!room.inMatch() || room.pendingMatchOver) return false;
+  const contenders = room.contenders();
+  if (contenders.length > 1 || contenders[0]?.disconnected) return false;
+  endMatch(io, room);
+  return true;
 }
 
 function handleDisconnect(io, socketId) {
@@ -152,7 +182,7 @@ function finalizeForfeit(io, code, socketId) {
   const room = rooms.get(code);
   if (!room) return;
   const player = room.players.get(socketId);
-  if (!player || !player.disconnected) return;
+  if (!player || !player.disconnected || player.eliminated || !room.inMatch()) return;
 
   if (room.state === 'playing' && !player.finished) {
     player.finished   = true;
@@ -170,18 +200,8 @@ function finalizeForfeit(io, code, socketId) {
 
   io.to(code).emit('player-eliminated', { socketId, username: player.username, reason: 'disconnected' });
 
-  const remaining = room.activePlayers();
-  if (remaining.length <= 1) {
-    if (room.endTimer) clearTimeout(room.endTimer);
-    if (room.pair) {
-      room.state = 'results';
-      io.to(code).emit('game-over', applyEloIfEligible(room, room.getResults()));
-    } else {
-
-      room.resetForRematch();
-      io.to(code).emit('room-updated', room.getPublicState());
-    }
-  } else if (room.state === 'playing' && room.allFinished()) {
+  if (endIfOneLeft(io, room) || room.state !== 'playing') return;
+  if (room.activePlayers().length > 0 && room.allFinished()) {
     finishCurrentRound(io, code);
   } else {
     io.to(code).emit('room-updated', room.getPublicState());
@@ -198,10 +218,7 @@ function attemptReconnect(io, socket, requestedCode = null) {
     const found = room.findDisconnectedByUserId(userId);
     if (!found) continue;
 
-    const timerKey = `${code}:${found.socketId}`;
-    clearTimeout(disconnectTimers.get(timerKey));
-    disconnectTimers.delete(timerKey);
-
+    clearDisconnectTimer(code, found.socketId);
     room.reattachPlayer(found.socketId, socket.id);
     socketToRoom.set(socket.id, code);
     socket.join(code);
@@ -224,7 +241,7 @@ async function startGame(io, code, socketId) {
   return { room };
 }
 
-async function beginRound(io, code, { consumesRoundSlot }) {
+function beginRound(io, code, { consumesRoundSlot }) {
   const room = rooms.get(code);
   if (!room) return;
 
@@ -239,7 +256,7 @@ async function beginRound(io, code, { consumesRoundSlot }) {
     return;
   }
 
-  room.state = 'countdown';
+  room.enterPhase('countdown');
   io.to(code).emit('game-countdown', {
     seconds:   3,
     roundNum:  consumesRoundSlot ? room.roundNum + 1 : room.roundNum,
@@ -253,17 +270,17 @@ async function beginRound(io, code, { consumesRoundSlot }) {
     },
   });
 
-  await new Promise(r => setTimeout(r, 3000));
+  room.schedulePhaseEnd(3000, () => startPlaying(io, room, pair, consumesRoundSlot));
+}
 
-  if (!rooms.has(code)) return;
-
+function startPlaying(io, room, pair, consumesRoundSlot) {
   if (consumesRoundSlot) {
     room.startRound(pair);
   } else {
     room.restartRoundAfterSkip(pair);
   }
 
-  io.to(code).emit('game-started', {
+  io.to(room.code).emit('game-started', {
     pair: { startTitle: pair.start_title, endTitle: pair.end_title },
     startTime: room.startTime,
     roundNum:  room.roundNum,
@@ -272,14 +289,12 @@ async function beginRound(io, code, { consumesRoundSlot }) {
   });
 
   if (room.options.timeout) {
-    room.endTimer = setTimeout(() => {
-      if (room.state === 'playing') forceEndRound(io, code);
-    }, room.options.timeout * 1000);
+    room.schedulePhaseEnd(room.options.timeout * 1000, () => forceEndRound(io, room.code));
   }
 }
 
-async function startNextRound(io, code) {
-  return beginRound(io, code, { consumesRoundSlot: true });
+function startNextRound(io, code) {
+  beginRound(io, code, { consumesRoundSlot: true });
 }
 
 function handleSkipVote(io, socketId) {
@@ -298,11 +313,10 @@ function handleSkipVote(io, socketId) {
   });
 
   if (result.reached) {
-    if (room.endTimer) clearTimeout(room.endTimer);
-    room.state = 'round-over';
+    room.enterPhase('round-skipped');
     io.to(code).emit('round-skipped', { roundNum: room.roundNum, maxRounds: room.maxRounds });
 
-    setTimeout(() => beginRound(io, code, { consumesRoundSlot: false }), 2000);
+    room.schedulePhaseEnd(2000, () => beginRound(io, code, { consumesRoundSlot: false }));
   }
 
   return result;
@@ -327,12 +341,10 @@ function forceEndRound(io, code) {
 
 function advanceAfterRoundOver(io, code, matchOver) {
   const room = rooms.get(code);
-  if (!room || !rooms.has(code)) return;
-  if (room.continueTimer) { clearTimeout(room.continueTimer); room.continueTimer = null; }
+  if (!room) return;
   try {
     if (matchOver) {
-      room.state = 'results';
-      io.to(code).emit('game-over', applyEloIfEligible(room, room.getResults()));
+      endMatch(io, room);
     } else {
       startNextRound(io, code);
     }
@@ -345,12 +357,11 @@ function advanceAfterRoundOver(io, code, matchOver) {
 function finishCurrentRound(io, code, forfeit = null) {
   const room = rooms.get(code);
   if (!room) return;
-  if (room.endTimer) clearTimeout(room.endTimer);
 
   const { matchOver, eliminatedThisRound } = room.finishRound(forfeit);
   const lastRound = room.roundHistory[room.roundHistory.length - 1];
 
-  room.state = 'round-over';
+  room.enterPhase('round-over');
   room.continueVotes.clear();
   room.pendingMatchOver = matchOver;
   io.to(code).emit('round-over', {
@@ -363,7 +374,7 @@ function finishCurrentRound(io, code, forfeit = null) {
     matchOver,
   });
 
-  room.continueTimer = setTimeout(() => advanceAfterRoundOver(io, code, matchOver), 20000);
+  room.schedulePhaseEnd(20000, () => advanceAfterRoundOver(io, code, matchOver));
 }
 
 function handleContinueVote(io, socketId) {
@@ -410,14 +421,11 @@ function handleClick(io, socketId, toArticle) {
 
     const finishedCount = room.activePlayers().filter(p => p.finished).length;
     if (finishedCount === 1 && !room.allFinished()) {
-      if (room.endTimer) clearTimeout(room.endTimer);
       const sprintMs = room.options.sprintSeconds * 1000;
       const expiresAt = Date.now() + sprintMs;
       room.sprintExpiresAt = expiresAt;
       io.to(code).emit('sprint-started', { expiresAt });
-      room.endTimer = setTimeout(() => {
-        if (room.state === 'playing') forceEndRound(io, code);
-      }, sprintMs);
+      room.schedulePhaseEnd(sprintMs, () => forceEndRound(io, code));
     }
   }
 
@@ -500,6 +508,7 @@ function rematch(io, code, socketId) {
   if (!room) return { error: 'Room not found' };
   if (room.hostSocketId !== socketId) return { error: 'Only the host can rematch' };
   if (room.options.ranked) return { error: 'Ranked matches cannot be rematched' };
+  if (room.state !== 'results') return { error: 'The match is not over yet' };
   room.resetForRematch();
   io.to(code).emit('room-updated', room.getPublicState());
   return { ok: true };
@@ -517,9 +526,7 @@ module.exports = {
       }
       for (const socketId of sockets) {
         room.playerAccounts.delete(socketId);
-        const timerKey = `${room.code}:${socketId}`;
-        clearTimeout(disconnectTimers.get(timerKey));
-        disconnectTimers.delete(timerKey);
+        clearDisconnectTimer(room.code, socketId);
         leaveRoom(socketId, io);
       }
       if (sockets.length && rooms.has(room.code)) io.to(room.code).emit('room-updated', room.getPublicState());
@@ -531,6 +538,7 @@ module.exports = {
   leaveRoom,
   handleDisconnect,
   attemptReconnect,
+  endIfOneLeft,
   startGame,
   handleClick,
   handleNavMove,
