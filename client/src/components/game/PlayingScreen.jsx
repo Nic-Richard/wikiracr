@@ -14,8 +14,8 @@ import { formatTime as fmt, normalizeTitle as nt } from '../../lib/format';
 import styles from '../../pages/Game.module.css';
 
 const GAVE_UP_COST = {
-  clicks:   'You\u2019ll get the worst finisher\u2019s clicks plus 3.',
-  speedrun: 'You\u2019ll get the full round time.',
+  clicks:   'You’ll get the worst finisher’s clicks plus 3.',
+  speedrun: 'You’ll get the full round time.',
 };
 
 export default function PlayingScreen({

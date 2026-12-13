@@ -50,7 +50,7 @@ export default function MultiplayerResultsScreen({
       <div className={styles.reswrap}>
         <p className={styles.resLabel}>MATCH COMPLETE</p>
         <h2 className={styles.roundBannerTitle}>{matchTitleByMode[mode]}</h2>
-        {forfeited.length > 0 && <p className={styles.gaveUpSub}>{forfeited.join(', ')} disconnected</p>}
+        {forfeited.length > 0 && <p className={styles.resNote}>{forfeited.join(', ')} disconnected</p>}
 
         <div className={styles.scoreRow}>
           <span className={styles.scoreNum}>{mode === 'speedrun' ? fmt(displayScore) : displayScore.toLocaleString()}</span>

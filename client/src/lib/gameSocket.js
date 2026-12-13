@@ -1,6 +1,14 @@
 import { connectSocket } from './socket';
 
 const SEAT_KEY = 'wikiracr-seat';
+const PHASE_FOR_STATE = { countdown: 'preround', 'round-skipped': 'round-skipped' };
+const MATCH_GONE = 'The match ended or the room closed while you were away.';
+const SEAT_LOST = {
+  'Room not found':           MATCH_GONE,
+  'This match has ended':     MATCH_GONE,
+  'This match is private.':   MATCH_GONE,
+  'Game already in progress': 'You were knocked out or away too long, so you can’t rejoin.',
+};
 
 function savedSeat(code) {
   try {
@@ -9,20 +17,9 @@ function savedSeat(code) {
   } catch { return null; }
 }
 
-// Round screens a player can stay on through a short drop, keyed by the room state they belong to.
-const PHASE_FOR_STATE = { countdown: 'preround', 'round-skipped': 'round-skipped' };
-
 function saveSeat(code, token) {
   try { sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code, token })); } catch {}
 }
-
-const MATCH_GONE = 'The match ended or the room closed while you were away.';
-const SEAT_LOST = {
-  'Room not found':           MATCH_GONE,
-  'This match has ended':     MATCH_GONE,
-  'This match is private.':   MATCH_GONE,
-  'Game already in progress': 'You were knocked out or away too long, so you can\u2019t rejoin.',
-};
 
 export async function connectMultiplayerRoom({
   user, isPro, getToken, navigate, code, isCancelled = () => false,

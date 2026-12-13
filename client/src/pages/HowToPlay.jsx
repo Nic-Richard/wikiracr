@@ -67,7 +67,7 @@ const scoring = [
   },
   {
     title: 'Speedrun mode',
-    body: 'Speedrun cares about total time. The route can be ugly if it gets you there fast. If you don’t finish a round, you get the full round time.',
+    body: 'Speedrun cares about total time. The route can be ugly if it gets you there fast. If you don’t finish a round, you get the full round time, or 5 minutes if it’s untimed.',
     pro: true,
   },
   {

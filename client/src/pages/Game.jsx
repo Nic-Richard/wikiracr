@@ -515,11 +515,11 @@ export default function Game() {
   }
 
   if (phase === 'seat-lost') {
-    return <ErrorScreen title="You're no longer in this match" message={joinError} />;
+    return <ErrorScreen title="You’re no longer in this match" message={joinError} />;
   }
 
   if (phase === 'seat-taken') {
-    return <ErrorScreen neutral title="Match opened somewhere else" message="You're now playing this match in another tab or on another device." />;
+    return <ErrorScreen neutral title="Match opened somewhere else" message="You’re now playing this match in another tab or on another device." />;
   }
 
   if (phase === 'kicked') {

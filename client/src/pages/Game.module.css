@@ -123,6 +123,7 @@
 .eloDelta { font-size: 14px; font-weight: 700; }
 .eloGain  { color: var(--green); }
 .eloLoss  { color: var(--red); }
+.resNote { font-size: 14px; color: var(--muted); text-align: center; }
 .placementNote { font-size: 13px; font-weight: 600; color: var(--gold); }
 
 .roundBannerTitle { font-family: var(--display); font-size: 32px; font-weight: 700; color: var(--text); margin: 6px 0 4px; }

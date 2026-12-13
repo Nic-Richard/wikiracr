@@ -26,22 +26,21 @@ export default function RoundOverScreen({
   const roundTitleByMode = {
     classic:  isDraw ? 'Draw, no clear winner' : iWon ? 'You win the round' : `${winnerName} wins the round`,
     score:    isDraw ? 'Draw this round' : iWon ? 'You led this round' : `${winnerName} led this round`,
-    clicks:   nobodyFinished ? "No one finished, so this round doesn't count" : isDraw ? 'Draw this round' : iWon ? 'You were most efficient' : `${winnerName} was most efficient`,
+    clicks:   nobodyFinished ? 'No one finished, so this round doesn’t count' : isDraw ? 'Draw this round' : iWon ? 'You were most efficient' : `${winnerName} was most efficient`,
     speedrun: nobodyFinished ? 'No one finished this round' : isDraw ? 'Draw this round' : iWon ? 'You were fastest' : `${winnerName} was fastest`,
     knockout: isDraw ? 'No one took the lead' : iWon ? 'You dealt the damage' : `${winnerName} dealt the damage`,
   };
   const eliminatedNames = eliminatedThisRound
     .map(id => roundBanner.results.find(r => r.socketId === id)?.username)
     .filter(Boolean);
-  const scoreBySocket = new Map((roundBanner.results || []).map(r => [r.socketId, r.score || 0]));
-  const standingsWithScores = standings.map(s => ({ ...s, score: scoreBySocket.get(s.socketId) ?? s.score ?? 0 }));
   const resultBySocket = new Map(roundBanner.results.map(r => [r.socketId, r]));
+  const standingsWithScores = standings.map(s => ({ ...s, score: resultBySocket.get(s.socketId)?.score ?? s.score ?? 0 }));
   const roundDetail = s => {
     if (mode === 'classic') return `${Number(s.score || 0).toLocaleString()} pts this round`;
     const result = resultBySocket.get(s.socketId);
     if (!['clicks', 'speedrun'].includes(mode) || !result?.added) return null;
     const added = mode === 'speedrun' ? formatTime(result.added) : result.added;
-    return `+${added} this round${result.reachedEnd ? '' : ", didn't finish"}`;
+    return `+${added} this round${result.reachedEnd ? '' : ', didn’t finish'}`;
   };
   const standingProps = {
     secondaryFn: roundDetail,
