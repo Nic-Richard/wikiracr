@@ -744,6 +744,24 @@ matchTest('the sprint starts at the first finish even after someone gives up', {
   assert.strictEqual(m.room.state, 'round-over');
 });
 
+matchTest('score: the other player can still score after someone gives up', { mode: 'score', rounds: 3 }, async m => {
+  gm.handleGiveUp(m.io, 'live1');
+  assert.strictEqual(m.room.state, 'playing');
+  m.reach('live2');
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(player(m.room, 'live1').totalScore, 0);
+  assert.strictEqual(player(m.room, 'live2').totalScore, 1_200_000);
+  assert.strictEqual(lastRound(m.room).winnerSocketId, 'live2');
+});
+
+matchTest('score: nobody scores when everyone gives up', { mode: 'score', rounds: 3 }, async m => {
+  gm.handleGiveUp(m.io, 'live1');
+  gm.handleGiveUp(m.io, 'live2');
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(player(m.room, 'live2').totalScore, 0);
+  assert.strictEqual(lastRound(m.room).winnerSocketId, null);
+});
+
 (async () => {
   let passed = 0;
 

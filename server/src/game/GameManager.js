@@ -470,7 +470,7 @@ function handleGiveUp(io, socketId) {
   });
 
   const stillPlaying = room.activePlayers().filter(p => !p.finished);
-  const mustFinish = ['clicks', 'speedrun'].includes(room.options.mode) || room.contenders().some(p => p.reachedEnd);
+  const mustFinish = ['score', 'clicks', 'speedrun'].includes(room.options.mode) || room.contenders().some(p => p.reachedEnd);
   if (!mustFinish && stillPlaying.length === 1) {
     finishCurrentRound(io, room.code, { winnerSocketId: stillPlaying[0].socketId });
   } else if (room.allFinished()) {
