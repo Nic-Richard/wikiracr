@@ -4,6 +4,8 @@ const {
   ROUND_OPTIONS,
   MAX_SKIPS,
   DEFAULT_HP,
+  UNFINISHED_CLICK_PENALTY,
+  UNTIMED_ROUND_SECONDS,
 } = require('./constants');
 const { MAX_SCORE, calcScore, calcKnockoutDamage } = require('./scoring');
 
@@ -67,6 +69,7 @@ class Room {
       path:             [],
       clicks:           0,
       finished:         false,
+      reachedEnd:       false,
       finishTime:       null,
       score:            0,
       roundWins:        0,
@@ -195,6 +198,7 @@ class Room {
       player.path           = [pair.start_title];
       player.clicks         = 0;
       player.finished       = false;
+      player.reachedEnd     = false;
       player.gaveUp         = false;
       player.finishTime     = null;
       player.score          = 0;
@@ -259,6 +263,7 @@ class Room {
     const reached = toArticle.toLowerCase() === this.pair.end_title.replace(/_/g, ' ').toLowerCase();
     if (reached) {
       player.finished    = true;
+      player.reachedEnd  = true;
       player.finishTime  = Date.now();
       if (['classic', 'score', 'knockout'].includes(this.options.mode)) {
         const elapsed       = Math.floor((player.finishTime - this.startTime) / 1000);
@@ -285,56 +290,41 @@ class Room {
   finishRound(forfeit = null) {
     const optimalPath   = JSON.parse(this.pair.optimal_path);
     const optimalClicks = optimalPath.length - 1;
-    const active        = this.activePlayers();
-    const timeoutSecs   = this.options.timeout || 300;
-
-    const elapsedFor = p => p.finishTime
-      ? Math.floor((p.finishTime - this.startTime) / 1000)
-      : timeoutSecs;
+    const { mode }      = this.options;
+    // Dropping out can't dodge a round in the modes where missing one would help.
+    const racers        = ['clicks', 'speedrun', 'knockout'].includes(mode) ? this.contenders() : this.activePlayers();
+    const finishers     = racers.filter(p => p.reachedEnd);
+    const added         = new Map();
 
     let winnerSocketId = null;
     let eliminatedThisRound = [];
 
-    const topScore = Math.max(0, ...active.map(p => p.score));
-    const topScorers = topScore > 0 ? active.filter(p => p.score === topScore) : [];
+    const damage = (p, gap, cutoffScore, extra = {}) => {
+      const ramp = 1 + (this.roundNum - 1) * (this.options.damageRampPercent / 100);
+      p.lastDamage = calcKnockoutDamage(gap, cutoffScore, ramp);
+      p.lastDamageFormula = { gap, ramp, cutoffScore, maxDamage: 1000, ...extra };
+      p.hp = Math.max(0, p.hp - p.lastDamage);
+      if (p.hp === 0) { this.recordElimination(p); eliminatedThisRound.push(p.socketId); }
+    };
+
+    const topScore = Math.max(0, ...racers.map(p => p.score));
+    const topScorers = topScore > 0 ? racers.filter(p => p.score === topScore) : [];
 
     if (forfeit) {
       const winner = this.players.get(forfeit.winnerSocketId);
-      const loser  = this.players.get(forfeit.loserSocketId);
       winnerSocketId = forfeit.winnerSocketId;
       if (winner) { winner.finished = true; winner.finishTime = Date.now(); }
 
-      switch (this.options.mode) {
-        case 'classic':
-          if (winner) winner.roundWins += 1;
-          break;
-        case 'score':
-          if (loser) loser.totalScore += loser.score;
-          break;
-        case 'clicks':
-          if (loser) loser.totalClicks += loser.clicks;
-          break;
-        case 'speedrun':
-          if (loser) loser.totalTimeSeconds += timeoutSecs;
-          break;
-        case 'knockout': {
-          if (loser && !loser.eliminated) {
-            const ramp = 1 + (this.roundNum - 1) * (this.options.damageRampPercent / 100);
-            const gap = MAX_SCORE;
-            const cutoffScore = MAX_SCORE;
-            const damage = calcKnockoutDamage(gap, cutoffScore, ramp);
-            loser.lastDamage = damage;
-            loser.lastDamageFormula = { gap, ramp, cutoffScore, maxDamage: 1000, forfeit: true };
-            loser.hp = Math.max(0, loser.hp - damage);
-            if (loser.hp === 0) { this.recordElimination(loser); eliminatedThisRound.push(loser.socketId); }
-          }
-          break;
+      if (mode === 'classic' && winner) winner.roundWins += 1;
+      if (mode === 'knockout') {
+        for (const p of racers) {
+          if (p !== winner) damage(p, MAX_SCORE, MAX_SCORE, { forfeit: true });
         }
       }
     } else {
-    switch (this.options.mode) {
+    switch (mode) {
       case 'classic': {
-        for (const p of active) p.totalScore += p.score;
+        for (const p of racers) p.totalScore += p.score;
         if (topScorers.length === 1) {
           topScorers[0].roundWins += 1;
           winnerSocketId = topScorers[0].socketId;
@@ -342,42 +332,45 @@ class Room {
         break;
       }
       case 'score': {
-        for (const p of active) p.totalScore += p.score;
+        for (const p of racers) p.totalScore += p.score;
         if (topScorers.length === 1) winnerSocketId = topScorers[0].socketId;
         break;
       }
       case 'clicks': {
-        for (const p of active) p.totalClicks += p.clicks;
-        const fewest = Math.min(...active.map(p => p.clicks));
-        const leaders = active.filter(p => p.clicks === fewest);
+        if (!finishers.length) break;
+        const unfinished = Math.max(...finishers.map(p => p.clicks)) + UNFINISHED_CLICK_PENALTY;
+        for (const p of racers) {
+          added.set(p, p.reachedEnd ? p.clicks : Math.max(p.clicks, unfinished));
+          p.totalClicks += added.get(p);
+        }
+        const fewest = Math.min(...finishers.map(p => p.clicks));
+        const leaders = finishers.filter(p => p.clicks === fewest);
         if (leaders.length === 1) winnerSocketId = leaders[0].socketId;
         break;
       }
       case 'speedrun': {
-        for (const p of active) p.totalTimeSeconds += elapsedFor(p);
-        const fastest = Math.min(...active.map(elapsedFor));
-        const leaders = active.filter(p => elapsedFor(p) === fastest);
+        const secondsAt = time => Math.floor((time - this.startTime) / 1000);
+        const unfinished = Math.max(this.options.timeout || UNTIMED_ROUND_SECONDS, secondsAt(Date.now()));
+        for (const p of racers) {
+          added.set(p, p.reachedEnd ? secondsAt(p.finishTime) : unfinished);
+          p.totalTimeSeconds += added.get(p);
+        }
+        const fastest = Math.min(...finishers.map(p => added.get(p)));
+        const leaders = finishers.filter(p => added.get(p) === fastest);
         if (leaders.length === 1) winnerSocketId = leaders[0].socketId;
         break;
       }
       case 'knockout': {
-        if (!active.length) break;
+        if (!racers.length) break;
         if (topScorers.length === 1) winnerSocketId = topScorers[0].socketId;
 
-        const sorted      = [...active].sort((a, b) => b.score - a.score);
+        const sorted      = [...racers].sort((a, b) => b.score - a.score);
         const safeCount   = Math.max(1, Math.round(sorted.length * (this.options.immunityPercent / 100)));
         const safeIds     = new Set(sorted.slice(0, safeCount).map(p => p.socketId));
         const cutoffScore = sorted[safeCount - 1].score;
 
-        for (const p of active) {
-          if (safeIds.has(p.socketId)) continue;
-          const gap = Math.max(0, cutoffScore - p.score);
-          const ramp = 1 + (this.roundNum - 1) * (this.options.damageRampPercent / 100);
-          const damage = calcKnockoutDamage(gap, cutoffScore, ramp);
-          p.lastDamage = damage;
-          p.lastDamageFormula = { gap, ramp, cutoffScore, maxDamage: 1000 };
-          p.hp = Math.max(0, p.hp - damage);
-          if (p.hp === 0) { this.recordElimination(p); eliminatedThisRound.push(p.socketId); }
+        for (const p of racers) {
+          if (!safeIds.has(p.socketId)) damage(p, Math.max(0, cutoffScore - p.score), cutoffScore);
         }
         break;
       }
@@ -387,22 +380,22 @@ class Room {
     this.roundHistory.push({
       roundNum: this.roundNum,
       pair:     { startTitle: this.pair.start_title, endTitle: this.pair.end_title, optimalClicks, optimalPath },
-      results:  active.map(p => ({
+      results:  racers.map(p => ({
         socketId: p.socketId, username: p.username,
         clicks: p.clicks, score: p.score, finished: p.finished, gaveUp: p.gaveUp,
+        reachedEnd: p.reachedEnd, added: added.get(p) ?? 0,
         hp: p.hp, lastDamage: p.lastDamage, lastDamageFormula: p.lastDamageFormula, eliminated: p.eliminated,
       })),
       winnerSocketId,
       eliminatedThisRound,
     });
 
-    const remaining = this.activePlayers().length;
     let matchOver;
-    if (this.options.mode === 'classic') {
+    if (mode === 'classic') {
       const majority = Math.floor(this.options.rounds / 2) + 1;
       matchOver = Array.from(this.players.values()).some(p => p.roundWins >= majority) || this.roundNum >= this.options.rounds;
-    } else if (this.options.mode === 'knockout') {
-      matchOver = remaining <= 1;
+    } else if (mode === 'knockout') {
+      matchOver = this.contenders().length <= 1;
     } else {
       matchOver = this.roundNum >= this.options.rounds;
     }
@@ -426,6 +419,7 @@ class Room {
       player.path             = [];
       player.clicks           = 0;
       player.finished         = false;
+      player.reachedEnd       = false;
       player.finishTime       = null;
       player.score            = 0;
       player.roundWins        = 0;

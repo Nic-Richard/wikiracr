@@ -432,7 +432,7 @@ function handleClick(io, socketId, toArticle) {
       score:    result.score,
     });
 
-    const finishedCount = room.activePlayers().filter(p => p.finished).length;
+    const finishedCount = room.contenders().filter(p => p.reachedEnd).length;
     if (finishedCount === 1 && !room.allFinished()) {
       const sprintMs = room.options.sprintSeconds * 1000;
       const expiresAt = Date.now() + sprintMs;
@@ -447,6 +447,35 @@ function handleClick(io, socketId, toArticle) {
   }
 
   return result;
+}
+
+function handleGiveUp(io, socketId) {
+  const room = getRoomBySocket(socketId);
+  if (!room || room.state !== 'playing') return;
+  const player = room.players.get(socketId);
+  if (!player || player.finished || player.eliminated) return;
+
+  player.finished   = true;
+  player.finishTime = Date.now();
+  player.score      = 0;
+  player.gaveUp     = true;
+
+  io.to(room.code).emit('player-moved', {
+    socketId,
+    username: player.username,
+    clicks:   player.clicks,
+    finished: true,
+    score:    0,
+    gaveUp:   true,
+  });
+
+  const stillPlaying = room.activePlayers().filter(p => !p.finished);
+  const mustFinish = ['clicks', 'speedrun'].includes(room.options.mode) || room.contenders().some(p => p.reachedEnd);
+  if (!mustFinish && stillPlaying.length === 1) {
+    finishCurrentRound(io, room.code, { winnerSocketId: stillPlaying[0].socketId });
+  } else if (room.allFinished()) {
+    finishCurrentRound(io, room.code);
+  }
 }
 
 function handleNavMove(io, socketId, toArticle) {
@@ -555,6 +584,7 @@ module.exports = {
   startGame,
   handleClick,
   handleNavMove,
+  handleGiveUp,
   handleSkipVote,
   handleContinueVote,
   kickPlayer,

@@ -89,7 +89,7 @@ function MatchRow({ mode, standings, players, mySocketId, now }) {
       )}
       <button className={styles.rosterBtn} onClick={() => setOpen(o => !o)} aria-expanded={open}>
         <span>{others.length === 1 ? others[0].username : `${others.length} rivals`}</span>
-        {done > 0 && <span className={styles.done}>{others.length === 1 ? 'finished' : done === others.length ? 'all done' : `${done} done`}</span>}
+        {done > 0 && <span className={styles.done}>{others.length === 1 ? (others[0].gaveUp ? 'gave up' : 'finished') : done === others.length ? 'all done' : `${done} done`}</span>}
         {away > 0 && <span className={styles.away}>{away} away</span>}
         <span className={`${styles.caret} ${open ? styles.caretOpen : ''}`}><Arrow /></span>
       </button>

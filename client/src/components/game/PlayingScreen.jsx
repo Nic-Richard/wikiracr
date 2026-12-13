@@ -179,7 +179,7 @@ export default function PlayingScreen({
             {iHaveFinished
               ? 'You finished'
               : (players.length === 2
-                  ? `${players.find(p => p.finished)?.username || 'Your opponent'} finished`
+                  ? `${players.find(p => p.finished && !p.gaveUp)?.username || 'Your opponent'} finished`
                   : 'Someone finished')
             } &middot; {Math.max(0, Math.ceil((sprintExpiresAt - now) / 1000))}s left
           </div>

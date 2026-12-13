@@ -236,33 +236,7 @@ function setupSocketHandlers(io) {
       }
     });
 
-    socket.on('give-up', () => {
-      const room = gm.getRoomBySocket(socket.id);
-      if (!room || room.state !== 'playing') return;
-      const player = room.players.get(socket.id);
-      if (!player || player.finished || player.eliminated) return;
-
-      player.finished   = true;
-      player.finishTime = Date.now();
-      player.score      = 0;
-      player.gaveUp     = true;
-
-      io.to(room.code).emit('player-moved', {
-        socketId: socket.id,
-        username: player.username,
-        clicks:   player.clicks,
-        finished: true,
-        score:    0,
-        gaveUp:   true,
-      });
-
-      const stillPlaying = room.activePlayers().filter(p => !p.finished);
-      if (room.options.mode !== 'speedrun' && stillPlaying.length === 1) {
-        gm.finishCurrentRound(io, room.code, { winnerSocketId: stillPlaying[0].socketId, loserSocketId: socket.id });
-      } else if (room.allFinished()) {
-        gm.finishCurrentRound(io, room.code);
-      }
-    });
+    socket.on('give-up', () => gm.handleGiveUp(io, socket.id));
 
     socket.on('rematch', ({ code }, cb) => {
       const result = gm.rematch(io, code, socket.id);

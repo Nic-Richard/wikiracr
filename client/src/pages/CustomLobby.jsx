@@ -12,8 +12,8 @@ import styles from './CustomLobby.module.css';
 const MODES = [
   { key: 'classic',  name: 'Classic',  tag: 'BEST OF N',  desc: 'Highest round score wins the round. First to a majority wins the match.' },
   { key: 'score',    name: 'Score',    tag: 'CUMULATIVE', desc: 'Same rounds, but it’s total score across all of them that decides the winner.' },
-  { key: 'clicks',   name: 'Clicks',   tag: 'EFFICIENCY', desc: 'Fewest total clicks across all rounds wins.' },
-  { key: 'speedrun', name: 'Speedrun', tag: 'PURE TIME',  desc: 'Lowest total time across all rounds wins. Any route, just be fast.' },
+  { key: 'clicks',   name: 'Clicks',   tag: 'EFFICIENCY', desc: 'Fewest total clicks across all rounds wins. If you don’t finish a round, you get the worst finisher’s clicks plus 3.' },
+  { key: 'speedrun', name: 'Speedrun', tag: 'PURE TIME',  desc: 'Lowest total time across all rounds wins. Any route, just be fast. If you don’t finish a round, you get the full round time.' },
   { key: 'knockout', name: 'Knockout', tag: 'ELIMINATION', desc: 'Everyone starts with HP. Round score decides who is safe and how much damage the rest take. Last one standing wins.' },
 ];
 

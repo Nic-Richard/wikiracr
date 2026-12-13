@@ -95,6 +95,7 @@ function player(room, socketId) {
 function finish(room, socketId, { score = 0, clicks = 0, seconds = 30, gaveUp = false } = {}) {
   const p = player(room, socketId);
   p.finished = true;
+  p.reachedEnd = !gaveUp;
   p.finishTime = room.startTime + seconds * 1000;
   p.score = score;
   p.clicks = clicks;
@@ -191,7 +192,7 @@ test('classic 1v1 forfeit awards the other player the round', () => {
   const room = makeRoom('classic');
   finish(room, 'p1', { score: 0, gaveUp: true });
 
-  room.finishRound({ winnerSocketId: 'p2', loserSocketId: 'p1' });
+  room.finishRound({ winnerSocketId: 'p2' });
 
   assert.strictEqual(player(room, 'p2').roundWins, 1);
   assert.strictEqual(lastRound(room).winnerSocketId, 'p2');
@@ -602,6 +603,145 @@ matchTest('votes from players who dropped do not count', { maxPlayers: 3 }, asyn
   m.drop('live1');
   assert.strictEqual(gm.handleContinueVote(m.io, 'live2').reached, false);
   assert.strictEqual(gm.handleContinueVote(m.io, 'live3').reached, true);
+});
+
+function clicked(m, id, count) {
+  for (let i = 0; i < count; i += 1) gm.handleClick(m.io, id, 'Bravo');
+}
+
+matchTest('clicks: giving up costs the worst finisher plus 3', { mode: 'clicks', rounds: 3, maxPlayers: 3 }, async m => {
+  gm.handleGiveUp(m.io, 'live1');
+  clicked(m, 'live2', 4);
+  m.reach('live2');
+  clicked(m, 'live3', 7);
+  m.reach('live3');
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(player(m.room, 'live2').totalClicks, 5);
+  assert.strictEqual(player(m.room, 'live3').totalClicks, 8);
+  assert.strictEqual(player(m.room, 'live1').totalClicks, 11);
+  assert.strictEqual(lastRound(m.room).winnerSocketId, 'live2');
+  assert.deepStrictEqual(lastRound(m.room).results.map(r => [r.socketId, r.added, r.reachedEnd]),
+    [['live1', 11, false], ['live2', 5, true], ['live3', 8, true]]);
+});
+
+matchTest('clicks: giving up keeps your own clicks when they are higher', { mode: 'clicks', rounds: 3 }, async m => {
+  clicked(m, 'live1', 20);
+  gm.handleGiveUp(m.io, 'live1');
+  assert.strictEqual(m.room.state, 'playing');
+  m.reach('live2');
+  assert.strictEqual(player(m.room, 'live1').totalClicks, 20);
+  assert.strictEqual(player(m.room, 'live2').totalClicks, 1);
+});
+
+matchTest('clicks: a round nobody finishes counts for nothing', { mode: 'clicks', rounds: 3 }, async m => {
+  clicked(m, 'live1', 9);
+  gm.handleGiveUp(m.io, 'live1');
+  gm.handleGiveUp(m.io, 'live2');
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(player(m.room, 'live1').totalClicks, 0);
+  assert.strictEqual(player(m.room, 'live2').totalClicks, 0);
+  assert.strictEqual(lastRound(m.room).winnerSocketId, null);
+});
+
+matchTest('clicks: running out of time counts as not finishing', { mode: 'clicks', rounds: 3, sprintSeconds: 10 }, async m => {
+  clicked(m, 'live1', 1);
+  m.reach('live1');
+  await m.wait(10);
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(player(m.room, 'live2').totalClicks, 5);
+});
+
+matchTest('clicks: dropping out of a round counts as not finishing', { mode: 'clicks', rounds: 3 }, async m => {
+  m.drop('live2');
+  m.reach('live1');
+  assert.strictEqual(m.room.state, 'round-over');
+  m.rejoin('live2', 'live2-new');
+  assert.strictEqual(player(m.room, 'live2-new').totalClicks, 4);
+});
+
+matchTest('clicks: finishing and then dropping keeps your result', { mode: 'clicks', rounds: 3 }, async m => {
+  m.reach('live2');
+  m.drop('live2');
+  clicked(m, 'live1', 2);
+  m.reach('live1');
+  assert.strictEqual(player(m.room, 'live2').totalClicks, 1);
+  assert.strictEqual(lastRound(m.room).winnerSocketId, 'live2');
+});
+
+matchTest('speedrun: not finishing costs the full round limit', { mode: 'speedrun', rounds: 3, maxPlayers: 3, timeout: 120 }, async m => {
+  await m.wait(5);
+  gm.handleGiveUp(m.io, 'live1');
+  m.drop('live3');
+  await m.wait(15);
+  m.reach('live2');
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(player(m.room, 'live1').totalTimeSeconds, 120);
+  assert.strictEqual(player(m.room, 'live2').totalTimeSeconds, 20);
+  assert.strictEqual(player(m.room, 'live3').totalTimeSeconds, 120);
+  assert.strictEqual(lastRound(m.room).winnerSocketId, 'live2');
+});
+
+matchTest('speedrun: an untimed round longer than 5 minutes costs its real length', { mode: 'speedrun', rounds: 3, sprintSeconds: 60 }, async m => {
+  await m.wait(400);
+  m.reach('live1');
+  await m.wait(60);
+  assert.strictEqual(player(m.room, 'live1').totalTimeSeconds, 400);
+  assert.strictEqual(player(m.room, 'live2').totalTimeSeconds, 460);
+});
+
+matchTest('speedrun: nobody wins a round nobody finishes', { mode: 'speedrun', rounds: 3 }, async m => {
+  await m.wait(5);
+  gm.handleGiveUp(m.io, 'live1');
+  await m.wait(5);
+  gm.handleGiveUp(m.io, 'live2');
+  assert.strictEqual(lastRound(m.room).winnerSocketId, null);
+  assert.strictEqual(player(m.room, 'live1').totalTimeSeconds, 300);
+  assert.strictEqual(player(m.room, 'live2').totalTimeSeconds, 300);
+});
+
+matchTest('knockout: dropping takes the damage but keeps the grace period', { mode: 'knockout', immunityPercent: 50 }, async m => {
+  m.drop('live2');
+  m.reach('live1');
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(m.room.pendingMatchOver, false);
+  assert.strictEqual(player(m.room, 'live2').hp, 5000);
+  m.rejoin('live2', 'live2-new');
+  await m.wait(25);
+  assert.strictEqual(m.room.state, 'playing');
+  assert.strictEqual(m.room.roundNum, 2);
+});
+
+matchTest('knockout: everyone who gives up takes damage', { mode: 'knockout', maxPlayers: 3 }, async m => {
+  gm.handleGiveUp(m.io, 'live1');
+  gm.handleGiveUp(m.io, 'live2');
+  assert.strictEqual(lastRound(m.room).winnerSocketId, 'live3');
+  assert.strictEqual(player(m.room, 'live1').hp, 5000);
+  assert.strictEqual(player(m.room, 'live2').hp, 5000);
+  assert.strictEqual(player(m.room, 'live3').hp, 6000);
+});
+
+matchTest('giving up does not hand the round to someone slower than the finisher', { maxPlayers: 3 }, async m => {
+  m.reach('live1');
+  gm.handleGiveUp(m.io, 'live2');
+  assert.strictEqual(m.room.state, 'playing');
+  await m.wait(60);
+  assert.strictEqual(lastRound(m.room).winnerSocketId, 'live1');
+  assert.strictEqual(player(m.room, 'live1').roundWins, 1);
+  assert.strictEqual(player(m.room, 'live3').roundWins, 0);
+});
+
+matchTest('classic: giving up in a 1v1 still ends the round', {}, async m => {
+  gm.handleGiveUp(m.io, 'live1');
+  assert.strictEqual(m.room.state, 'round-over');
+  assert.strictEqual(player(m.room, 'live2').roundWins, 1);
+});
+
+matchTest('the sprint starts at the first finish even after someone gives up', { maxPlayers: 3 }, async m => {
+  gm.handleGiveUp(m.io, 'live1');
+  m.reach('live2');
+  assert.strictEqual(m.count('sprint-started'), 1);
+  await m.wait(60);
+  assert.strictEqual(m.room.state, 'round-over');
 });
 
 (async () => {
