@@ -57,6 +57,10 @@ function setupSocketHandlers(io) {
         ok: true,
         state: room.getPublicState(),
         seatToken: room.players.get(socket.id)?.seatToken || undefined,
+        roundOver: room.state === 'round-over' ? {
+          ...room.getRoundSummary(),
+          continued: { ...room.continueProgress(), mine: room.continueVotes.has(socket.id) },
+        } : undefined,
       });
       try {
         const requestedCode = code?.toUpperCase?.();

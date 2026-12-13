@@ -77,7 +77,6 @@ export default function Game() {
   const [skipsExhausted, setSkipsExhausted] = useState(false);
   const [eliminatedThisRound, setEliminatedThisRound] = useState([]);
   const [connectionLost, setConnectionLost] = useState(false);
-  const [matchEnding, setMatchEnding] = useState(false);
   const [copyCodeLabel, setCopyCodeLabel] = useState('Copy code');
   const mpMode = roomState?.options?.mode || 'classic';
 
@@ -161,7 +160,7 @@ export default function Game() {
       setContinueCount, setContinueRequired, setIHaveContinued,
       setSprintExpiresAt, setEliminatedThisRound, setChatMessages, setResults,
       setPathReveal, setDisplayScore, setLoadError, setJoinError,
-      setNavHist, setHistIdx, setClicks, setElapsed, setConnectionLost, setMatchEnding,
+      setNavHist, setHistIdx, setClicks, setElapsed, setConnectionLost,
     });
   }
 
@@ -507,7 +506,7 @@ export default function Game() {
   }
 
   if (phase === 'reconnect-wait') {
-    return <ReconnectWaitScreen matchEnding={matchEnding} />;
+    return <ReconnectWaitScreen />;
   }
 
   if (phase === 'join-error') {
@@ -519,7 +518,7 @@ export default function Game() {
   }
 
   if (phase === 'seat-taken') {
-    return <ErrorScreen title="Match opened somewhere else" message="You're now playing this match in another tab or on another device." />;
+    return <ErrorScreen neutral title="Match opened somewhere else" message="You're now playing this match in another tab or on another device." />;
   }
 
   if (phase === 'kicked') {

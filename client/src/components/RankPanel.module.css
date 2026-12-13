@@ -13,7 +13,7 @@
 .pillTotal { font-size: 12px; font-weight: 500; color: var(--faint); }
 
 .dropdown {
-  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 300;
   width: 260px; max-height: 320px; overflow-y: auto;
   background: var(--sur); border: 1px solid var(--bdr2); border-radius: 6px;
   padding: 6px;

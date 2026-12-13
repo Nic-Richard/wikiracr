@@ -373,21 +373,12 @@ function finishCurrentRound(io, code, forfeit = null) {
   const room = rooms.get(code);
   if (!room) return;
 
-  const { matchOver, eliminatedThisRound } = room.finishRound(forfeit);
-  const lastRound = room.roundHistory[room.roundHistory.length - 1];
+  const { matchOver } = room.finishRound(forfeit);
 
   room.enterPhase('round-over');
   room.continueVotes.clear();
   room.pendingMatchOver = matchOver;
-  io.to(code).emit('round-over', {
-    round:      lastRound,
-    standings:  room.getStandings(),
-    mode:       room.options.mode,
-    roundNum:   room.roundNum,
-    maxRounds:  room.maxRounds,
-    eliminatedThisRound,
-    matchOver,
-  });
+  io.to(code).emit('round-over', room.getRoundSummary());
 
   room.schedulePhaseEnd(20000, () => advanceAfterRoundOver(io, code, matchOver));
 }

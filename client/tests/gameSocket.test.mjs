@@ -8,8 +8,8 @@ function fixture(connected = true, storage = {}) {
   const socket = new EventEmitter();
   Object.assign(socket, { connected, id: 'current-socket' });
   const joins = [], state = {};
-  let room = { state: 'lobby', players: [] }, cancelled = false, seatToken, joinError;
-  socket.timeout = () => ({ emit: (event, payload, callback) => { joins.push({ event, payload }); callback(null, joinError ? { ok: false, error: joinError } : { ok: true, state: room, seatToken }); } });
+  let room = { state: 'lobby', players: [] }, cancelled = false, seatToken, joinError, roundOver;
+  socket.timeout = () => ({ emit: (event, payload, callback) => { joins.push({ event, payload }); callback(null, joinError ? { ok: false, error: joinError } : { ok: true, state: room, seatToken, roundOver }); } });
   const source = readFileSync(new URL('../src/lib/gameSocket.js', import.meta.url), 'utf8')
     .replace("import { connectSocket } from './socket';", '')
     .replace('export async function', 'async function');
@@ -19,7 +19,7 @@ function fixture(connected = true, storage = {}) {
   const args = new Proxy({ code: 'TEST', user: null, isPro: false, getToken: async () => null, socketRef: {}, startTimeRef: {}, isCancelled: () => cancelled }, {
     get: (target, key) => key in target ? target[key] : key.startsWith('set') ? value => { state[key] = value; } : () => {},
   });
-  return { socket, joins, state, args, start: () => context.connectMultiplayerRoom(args), room: value => { room = value; }, token: value => { seatToken = value; }, fail: value => { joinError = value; }, storage, cancel: () => { cancelled = true; } };
+  return { socket, joins, state, args, start: () => context.connectMultiplayerRoom(args), room: value => { room = value; }, token: value => { seatToken = value; }, fail: value => { joinError = value; }, summary: value => { roundOver = value; }, storage, cancel: () => { cancelled = true; } };
 }
 
 test('room joins once initially and restores authoritative progress after reconnect', async () => {
@@ -131,19 +131,32 @@ test('rejoining restores the round, standings, sprint, skips and current article
   assert.equal(f.state.setPhase, 'playing');
 });
 
-test('a short drop on a round screen stays on that screen', async () => {
+test('a short drop during a countdown stays on that screen', async () => {
   const f = fixture();
   await f.start();
   f.socket.emit('disconnect');
   assert.equal(f.state.setConnectionLost, true);
-  f.room({ state: 'round-over', players: [], pendingMatchOver: true });
-  f.socket.id = 'next-socket';
+  f.room({ state: 'countdown', players: [] });
   f.socket.emit('connect');
   assert.equal(f.state.setConnectionLost, false);
-  assert.equal(f.state.setPhase('round-over'), 'round-over');
-  assert.equal(f.state.setPhase('playing'), 'reconnect-wait');
-  assert.equal(f.state.setMatchEnding, true);
-  assert.equal(f.state.setRoundBanner({ winnerSocketId: 'current-socket' }).winnerSocketId, 'next-socket');
+  assert.equal(f.state.setPhase('preround'), 'preround');
+  assert.equal(f.state.setPhase('loading'), 'reconnect-wait');
+});
+
+test('rejoining on the round summary shows it with the continue votes', async () => {
+  const f = fixture();
+  f.room({ state: 'round-over', players: [], standings: [{ socketId: 'current-socket' }] });
+  f.summary({
+    round: { roundNum: 2, winnerSocketId: 'current-socket', results: [] }, standings: [{ socketId: 'current-socket', roundWins: 1 }],
+    roundNum: 2, maxRounds: 3, eliminatedThisRound: [], matchOver: false, continued: { count: 1, required: 2, mine: true },
+  });
+  await f.start();
+  assert.equal(f.state.setPhase, 'round-over');
+  assert.equal(f.state.setRoundBanner.winnerSocketId, 'current-socket');
+  assert.equal(f.state.setMpRoundNum, 2);
+  assert.equal(f.state.setContinueCount, 1);
+  assert.equal(f.state.setContinueRequired, 2);
+  assert.equal(f.state.setIHaveContinued, true);
 });
 
 test('losing a seat is explained, but a bad code still reads as one', async () => {

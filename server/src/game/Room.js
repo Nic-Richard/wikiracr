@@ -148,6 +148,12 @@ class Room {
     for (const votes of [this.skipVotes, this.continueVotes]) {
       if (votes.delete(oldSocketId)) votes.add(newSocketId);
     }
+    const current = id => (id === oldSocketId ? newSocketId : id);
+    for (const round of this.roundHistory) {
+      round.winnerSocketId = current(round.winnerSocketId);
+      round.eliminatedThisRound = round.eliminatedThisRound.map(current);
+      for (const result of round.results) result.socketId = current(result.socketId);
+    }
     return player;
   }
 
@@ -245,10 +251,26 @@ class Room {
     const player = this.players.get(socketId);
     if (!player || player.eliminated || player.disconnected || this.state !== 'round-over') return null;
     this.continueVotes.add(socketId);
-    const active   = this.activePlayers();
-    const count    = active.filter(p => this.continueVotes.has(p.socketId)).length;
-    const required = active.length;
+    const { count, required } = this.continueProgress();
     return { count, required, reached: count >= required };
+  }
+
+  continueProgress() {
+    const active = this.activePlayers();
+    return { count: active.filter(p => this.continueVotes.has(p.socketId)).length, required: active.length };
+  }
+
+  getRoundSummary() {
+    const round = this.roundHistory[this.roundHistory.length - 1];
+    return {
+      round,
+      standings: this.getStandings(),
+      mode:      this.options.mode,
+      roundNum:  this.roundNum,
+      maxRounds: this.maxRounds,
+      eliminatedThisRound: round.eliminatedThisRound,
+      matchOver: this.pendingMatchOver,
+    };
   }
 
   handleNavMove(socketId, toArticle) {
@@ -458,7 +480,6 @@ class Room {
       roundNum:     this.roundNum,
       standings:    this.inMatch() ? this.getStandings() : [],
       sprintExpiresAt: this.state === 'playing' ? this.sprintExpiresAt : null,
-      pendingMatchOver: this.pendingMatchOver,
       skips: {
         count:     this.skipVoteCount(),
         required:  this.skipVotesRequired(),

@@ -133,3 +133,29 @@ test('opening a lobby twice on one account keeps one seat', async () => {
   assert.equal(reply.state.hostSocketId, second.id);
   assert.ok(gm.getRoom(code));
 });
+
+test('rejoining on the round summary brings it back, votes included', async () => {
+  const { code, host, other } = await startedMatch('ann', 'bob');
+  const room = gm.getRoom(code);
+  room.startRound(pair);
+  gm.handleClick(io, host.id, 'Charlie');
+  gm.handleGiveUp(io, other.id);
+  assert.equal(room.state, 'round-over');
+  const oldId = host.id;
+  await new Promise(resolve => host.emit('continue-round', resolve));
+
+  const back = await open('ann');
+  const { roundOver } = await ask(back, 'join-room', { code });
+  assert.equal(roundOver.round.winnerSocketId, back.id);
+  assert.equal(roundOver.standings[0].socketId, back.id);
+  assert.equal(JSON.stringify(roundOver).includes(oldId), false);
+  assert.deepEqual(roundOver.continued, { count: 1, required: 2, mine: true });
+  const live = other.received.find(e => e.event === 'round-over').payload;
+  assert.deepEqual(Object.keys(roundOver).filter(key => key !== 'continued').sort(), Object.keys(live).sort());
+
+  const otherBack = await open('bob');
+  const second = await ask(otherBack, 'join-room', { code });
+  assert.deepEqual(second.roundOver.continued, { count: 1, required: 2, mine: false });
+  await new Promise(resolve => otherBack.emit('continue-round', resolve));
+  assert.equal(room.state, 'countdown');
+});

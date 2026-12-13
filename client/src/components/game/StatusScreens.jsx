@@ -14,12 +14,12 @@ export function ProRequiredScreen({ rounds }) {
   );
 }
 
-export function ErrorScreen({ title, message, backTo = '/menu', backLabel = 'Back to menu' }) {
+export function ErrorScreen({ title, message, neutral = false, backTo = '/menu', backLabel = 'Back to menu' }) {
   return (
     <div className={styles.loading}>
       <div className={styles.errBox}>
         <p className={styles.errTitle}>{title}</p>
-        <p className={styles.errMsg}>{message}</p>
+        <p className={`${styles.errMsg} ${neutral ? styles.errMsgNeutral : ''}`}>{message}</p>
         <Link to={backTo} className={styles.errBack}>{backLabel}</Link>
       </div>
     </div>
@@ -52,12 +52,12 @@ export function SignInRequiredScreen({ code }) {
   );
 }
 
-export function ReconnectWaitScreen({ matchEnding }) {
+export function ReconnectWaitScreen() {
   return (
     <div className={styles.loading}>
       <div className={styles.errBox}>
         <p className={styles.errTitle}>You&rsquo;re back in</p>
-        <p className={styles.errMsg}>{matchEnding ? 'The final results are coming up.' : 'The next round starts soon.'}</p>
+        <p className={`${styles.errMsg} ${styles.errMsgNeutral}`}>The next round starts soon.</p>
         <div className={styles.spinner} />
       </div>
     </div>

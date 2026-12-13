@@ -10,11 +10,7 @@ function savedSeat(code) {
 }
 
 // Round screens a player can stay on through a short drop, keyed by the room state they belong to.
-const PHASE_FOR_STATE = { 'round-over': 'round-over', countdown: 'preround', 'round-skipped': 'round-skipped' };
-
-function replaceSocketId(value, oldId, newId) {
-  return value && oldId ? JSON.parse(JSON.stringify(value).replaceAll(oldId, newId)) : value;
-}
+const PHASE_FOR_STATE = { countdown: 'preround', 'round-skipped': 'round-skipped' };
 
 function saveSeat(code, token) {
   try { sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code, token })); } catch {}
@@ -29,7 +25,7 @@ export async function connectMultiplayerRoom({
   setContinueCount, setContinueRequired, setIHaveContinued,
   setSprintExpiresAt, setEliminatedThisRound, setChatMessages, setResults,
   setPathReveal, setDisplayScore, setLoadError, setJoinError,
-  setNavHist, setHistIdx, setClicks, setElapsed, setConnectionLost, setMatchEnding,
+  setNavHist, setHistIdx, setClicks, setElapsed, setConnectionLost,
 }) {
   const userObj = {
     userId:   user?.id   || null,
@@ -41,7 +37,6 @@ export async function connectMultiplayerRoom({
   let seatToken = seat?.token;
   let hadSeat = !!seat;
   let seatTaken = false;
-  let lastSocketId = null;
   socketRef.current = socket;
   socket.removeAllListeners();
 
@@ -103,17 +98,18 @@ export async function connectMultiplayerRoom({
     setSprintExpiresAt(expiresAt);
   });
 
-  socket.on('round-over', ({ round, standings: st, roundNum: rn, maxRounds: mr, eliminatedThisRound: elim, matchOver }) => {
+  function showRoundSummary({ round, standings: st, roundNum: rn, maxRounds: mr, eliminatedThisRound: elim, matchOver, continued }) {
     setStandings(st);
     if (rn) setMpRoundNum(rn);
     if (mr) setMpMaxRounds(mr);
     setEliminatedThisRound(elim || []);
     setRoundBanner({ ...round, matchOver });
-    setContinueCount(0);
-    setContinueRequired(0);
-    setIHaveContinued(false);
+    setContinueCount(continued?.count || 0);
+    setContinueRequired(continued?.count ? continued.required : 0);
+    setIHaveContinued(!!continued?.mine);
     setPhase('round-over');
-  });
+  }
+  socket.on('round-over', showRoundSummary);
 
   socket.on('skip-vote-update', ({ count, required, exhausted, voters }) => {
     setSkipCount(count);
@@ -205,9 +201,6 @@ export async function connectMultiplayerRoom({
     seatToken = response.seatToken;
     hadSeat = true;
     saveSeat(code, seatToken);
-    const oldSocketId = lastSocketId;
-    lastSocketId = socket.id;
-    setRoundBanner(prev => replaceSocketId(prev, oldSocketId, socket.id));
     setRoomState(state);
     setPlayers(state.players);
     applyMatchState(state);
@@ -232,8 +225,9 @@ export async function connectMultiplayerRoom({
       setElapsed(Math.floor((Date.now() - state.startTime) / 1000));
       startTimeRef.current = state.startTime;
       setPhase('playing');
+    } else if (response.roundOver) {
+      showRoundSummary(response.roundOver);
     } else {
-      setMatchEnding(!!state.pendingMatchOver);
       setPhase(prev => (prev === PHASE_FOR_STATE[state.state] ? prev : 'reconnect-wait'));
     }
   });
