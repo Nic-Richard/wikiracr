@@ -82,6 +82,8 @@ class Room {
       eliminated:       false,
       eliminationOrder: null,
       disconnected:     false,
+      graceExpiresAt:   null,
+      forfeited:        false,
       ready:            false,
       gaveUp:           false,
       completedMatch:   false,
@@ -139,6 +141,7 @@ class Room {
     this.players.delete(oldSocketId);
     player.socketId   = newSocketId;
     player.disconnected = false;
+    player.graceExpiresAt = null;
     this.players.set(newSocketId, player);
     if (player.userId) this.playerAccounts.set(newSocketId, player.userId);
     if (this.hostSocketId === oldSocketId) this.hostSocketId = newSocketId;
@@ -216,6 +219,14 @@ class Room {
     this._resetRoundState(pair);
   }
 
+  skipVoteCount() {
+    return this.activePlayers().filter(p => this.skipVotes.has(p.socketId)).length;
+  }
+
+  skipVotesRequired() {
+    return Math.floor(this.activePlayers().length / 2) + 1;
+  }
+
   voteSkip(socketId) {
     const player = this.players.get(socketId);
     if (!player || player.eliminated || player.disconnected || this.state !== 'playing') return null;
@@ -223,9 +234,8 @@ class Room {
       return { count: this.skipVotes.size, required: 0, reached: false, exhausted: true, skipsUsed: this.skipsUsed, maxSkips: MAX_SKIPS, voters: Array.from(this.skipVotes) };
     }
     this.skipVotes.add(socketId);
-    const active   = this.activePlayers();
-    const count    = active.filter(p => this.skipVotes.has(p.socketId)).length;
-    const required = Math.floor(active.length / 2) + 1;
+    const count    = this.skipVoteCount();
+    const required = this.skipVotesRequired();
     const reached  = count >= required;
     if (reached) this.skipsUsed += 1;
     return { count, required, reached, exhausted: false, skipsUsed: this.skipsUsed, maxSkips: MAX_SKIPS, voters: Array.from(this.skipVotes) };
@@ -446,6 +456,15 @@ class Room {
       maxRounds:    this.maxRounds,
       lobbyAutoStartAt: this.lobbyAutoStartAt,
       roundNum:     this.roundNum,
+      standings:    this.inMatch() ? this.getStandings() : [],
+      sprintExpiresAt: this.state === 'playing' ? this.sprintExpiresAt : null,
+      pendingMatchOver: this.pendingMatchOver,
+      skips: {
+        count:     this.skipVoteCount(),
+        required:  this.skipVotesRequired(),
+        exhausted: this.skipsUsed >= MAX_SKIPS,
+        voters:    Array.from(this.skipVotes),
+      },
       players: Array.from(this.players.values()).map(p => ({
         socketId:       p.socketId,
         username:       p.username,
@@ -463,6 +482,7 @@ class Room {
         lastDamageFormula: p.lastDamageFormula,
         eliminated:     p.eliminated,
         disconnected:   p.disconnected,
+        graceExpiresAt: p.graceExpiresAt,
         ready:          p.ready,
         gaveUp:         p.gaveUp,
       })),
@@ -541,6 +561,7 @@ class Room {
       eliminated:  p.eliminated,
       eliminationOrder: p.eliminationOrder,
       gaveUp:      p.gaveUp,
+      forfeited:   p.forfeited,
       disconnected: p.disconnected,
       completedMatch: p.completedMatch,
     }));

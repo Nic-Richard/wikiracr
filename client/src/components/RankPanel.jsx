@@ -44,7 +44,7 @@ export default function RankPanel({ standings, players, mySocketId, mode, now })
                     {live.graceExpiresAt ? `Forfeit in ${Math.max(0, Math.ceil((live.graceExpiresAt - now) / 1000))}s` : 'AWAY'}
                   </span>
                 )}
-                {!out && live?.finished && <span className={styles.check}>&#10003;</span>}
+                {!out && (live?.gaveUp ? <span className={styles.gaveUp}>&#10005;</span> : live?.finished && <span className={styles.check}>&#10003;</span>)}
                 <span className={styles.value}>{formatStandingValue(mode, s)}</span>
               </div>
             );

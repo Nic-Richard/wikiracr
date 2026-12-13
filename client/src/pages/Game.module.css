@@ -94,7 +94,7 @@
   background: rgba(13, 17, 23, 0.92);
 }
 .gaveUpText { font-family: var(--display); font-size: 22px; font-weight: 700; color: var(--text); }
-.gaveUpSub  { font-size: 14px; color: var(--muted); }
+.gaveUpSub  { font-size: 14px; color: var(--muted); text-align: center; padding: 0 20px; }
 
 /* Bottom bar */
 .bottomBar  { display: flex; align-items: center; justify-content: space-between; background: var(--bg); border-top: 2px solid var(--bdr); padding: 0 22px; height: 58px; flex-shrink: 0; gap: 12px; }

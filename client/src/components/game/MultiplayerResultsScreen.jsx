@@ -20,6 +20,7 @@ export default function MultiplayerResultsScreen({
   const mode = results.mode;
   const sortedPlayers = results.players;
   const iWonMatch = results.winnerSocketId === mySocketId;
+  const forfeited = results.byForfeit ? sortedPlayers.filter(p => p.forfeited).map(p => p.username) : [];
   const optPath = results.pair?.optimalPath || [];
   const optClicks = results.pair?.optimalClicks ?? (optPath.length - 1);
 
@@ -49,6 +50,7 @@ export default function MultiplayerResultsScreen({
       <div className={styles.reswrap}>
         <p className={styles.resLabel}>MATCH COMPLETE</p>
         <h2 className={styles.roundBannerTitle}>{matchTitleByMode[mode]}</h2>
+        {forfeited.length > 0 && <p className={styles.gaveUpSub}>{forfeited.join(', ')} disconnected</p>}
 
         <div className={styles.scoreRow}>
           <span className={styles.scoreNum}>{mode === 'speedrun' ? fmt(displayScore) : displayScore.toLocaleString()}</span>

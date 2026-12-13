@@ -8,8 +8,8 @@ function fixture(connected = true, storage = {}) {
   const socket = new EventEmitter();
   Object.assign(socket, { connected, id: 'current-socket' });
   const joins = [], state = {};
-  let room = { state: 'lobby', players: [] }, cancelled = false, seatToken;
-  socket.timeout = () => ({ emit: (event, payload, callback) => { joins.push({ event, payload }); callback(null, { ok: true, state: room, seatToken }); } });
+  let room = { state: 'lobby', players: [] }, cancelled = false, seatToken, joinError;
+  socket.timeout = () => ({ emit: (event, payload, callback) => { joins.push({ event, payload }); callback(null, joinError ? { ok: false, error: joinError } : { ok: true, state: room, seatToken }); } });
   const source = readFileSync(new URL('../src/lib/gameSocket.js', import.meta.url), 'utf8')
     .replace("import { connectSocket } from './socket';", '')
     .replace('export async function', 'async function');
@@ -19,7 +19,7 @@ function fixture(connected = true, storage = {}) {
   const args = new Proxy({ code: 'TEST', user: null, isPro: false, getToken: async () => null, socketRef: {}, startTimeRef: {}, isCancelled: () => cancelled }, {
     get: (target, key) => key in target ? target[key] : key.startsWith('set') ? value => { state[key] = value; } : () => {},
   });
-  return { socket, joins, state, args, start: () => context.connectMultiplayerRoom(args), room: value => { room = value; }, token: value => { seatToken = value; }, storage, cancel: () => { cancelled = true; } };
+  return { socket, joins, state, args, start: () => context.connectMultiplayerRoom(args), room: value => { room = value; }, token: value => { seatToken = value; }, fail: value => { joinError = value; }, storage, cancel: () => { cancelled = true; } };
 }
 
 test('room joins once initially and restores authoritative progress after reconnect', async () => {
@@ -110,4 +110,51 @@ test('every connection asks for a fresh sign-in token', async () => {
   context.connectSocket({ userId: null, username: 'Guest' }, async () => `token${++issued}`);
   assert.equal((await auth()).token, null);
   assert.equal(issued, 2);
+});
+
+test('rejoining restores the round, standings, sprint, skips and current article', async () => {
+  const f = fixture();
+  f.room({
+    state: 'playing', roundNum: 3, maxRounds: 7, startTime: Date.now(), sprintExpiresAt: 123456,
+    standings: [{ socketId: 'rival', roundWins: 2 }], skips: { count: 1, required: 2, exhausted: true, voters: ['rival'] },
+    pair: { startTitle: 'Alpha', endTitle: 'Charlie', pathLength: 2 },
+    players: [{ socketId: 'current-socket', path: ['Alpha', 'Bravo', 'Delta'], currentArticle: 'Bravo', clicks: 3, finished: true }],
+  });
+  await f.start();
+  assert.equal(f.state.setMpRoundNum, 3);
+  assert.equal(f.state.setMpMaxRounds, 7);
+  assert.equal(f.state.setStandings[0].roundWins, 2);
+  assert.equal(f.state.setSprintExpiresAt, 123456);
+  assert.equal(f.state.setSkipCount, 1);
+  assert.equal(f.state.setSkipsExhausted, true);
+  assert.equal(f.state.setHistIdx, 1);
+  assert.equal(f.state.setPhase, 'playing');
+});
+
+test('a short drop on a round screen stays on that screen', async () => {
+  const f = fixture();
+  await f.start();
+  f.socket.emit('disconnect');
+  assert.equal(f.state.setConnectionLost, true);
+  f.room({ state: 'round-over', players: [], pendingMatchOver: true });
+  f.socket.id = 'next-socket';
+  f.socket.emit('connect');
+  assert.equal(f.state.setConnectionLost, false);
+  assert.equal(f.state.setPhase('round-over'), 'round-over');
+  assert.equal(f.state.setPhase('playing'), 'reconnect-wait');
+  assert.equal(f.state.setMatchEnding, true);
+  assert.equal(f.state.setRoundBanner({ winnerSocketId: 'current-socket' }).winnerSocketId, 'next-socket');
+});
+
+test('losing a seat is explained, but a bad code still reads as one', async () => {
+  const f = fixture();
+  await f.start();
+  f.fail('Room not found');
+  f.socket.emit('connect');
+  assert.equal(f.state.setPhase, 'seat-lost');
+  const stranger = fixture();
+  stranger.fail('Room not found');
+  await stranger.start();
+  assert.equal(stranger.state.setPhase, 'join-error');
+  assert.equal(stranger.state.setJoinError, 'Room not found');
 });

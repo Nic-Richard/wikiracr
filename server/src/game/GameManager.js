@@ -136,14 +136,14 @@ function removeDisconnected(room) {
   if (room.players.size === 0) rooms.delete(room.code);
 }
 
-function endMatch(io, room) {
+function endMatch(io, room, { byForfeit = false } = {}) {
   if (!room.inMatch()) return;
   const results = room.pair ? room.getResults() : null;
   removeDisconnected(room);
 
   if (results) {
     room.enterPhase('results');
-    io.to(room.code).emit('game-over', applyEloIfEligible(room, results));
+    io.to(room.code).emit('game-over', { ...applyEloIfEligible(room, results), byForfeit });
   } else {
     room.resetForRematch();
   }
@@ -154,7 +154,7 @@ function endIfOneLeft(io, room) {
   if (!room.inMatch() || room.pendingMatchOver) return false;
   const contenders = room.contenders();
   if (contenders.length > 1 || contenders[0]?.disconnected) return false;
-  endMatch(io, room);
+  endMatch(io, room, { byForfeit: true });
   return true;
 }
 
@@ -174,6 +174,7 @@ function handleDisconnect(io, socketId) {
   player.disconnected = true;
 
   const graceExpiresAt = Date.now() + DISCONNECT_GRACE_MS;
+  player.graceExpiresAt = graceExpiresAt;
   io.to(code).emit('player-moved', {
     socketId, username: player.username, clicks: player.clicks,
     finished: player.finished, score: player.score, disconnected: true,
@@ -204,6 +205,7 @@ function finalizeForfeit(io, code, socketId) {
   }
 
   room.recordElimination(player);
+  player.forfeited = true;
   player.hp = 0;
   socketToRoom.delete(socketId);
 

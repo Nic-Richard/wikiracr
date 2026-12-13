@@ -762,6 +762,42 @@ matchTest('score: nobody scores when everyone gives up', { mode: 'score', rounds
   assert.strictEqual(lastRound(m.room).winnerSocketId, null);
 });
 
+matchTest('room state has what a returning player needs', { maxPlayers: 3, rounds: 3 }, async m => {
+  m.endRoundWonBy('live1');
+  for (const id of ['live1', 'live2', 'live3']) gm.handleContinueVote(m.io, id);
+  await m.wait(3);
+  m.reach('live1');
+  gm.handleSkipVote(m.io, 'live2');
+  m.drop('live3');
+  const state = m.room.getPublicState();
+  assert.strictEqual(state.roundNum, 2);
+  assert.strictEqual(state.maxRounds, 3);
+  assert.strictEqual(state.standings[0].socketId, 'live1');
+  assert.strictEqual(state.standings[0].roundWins, 1);
+  assert.strictEqual(state.sprintExpiresAt, Date.now() + 60_000);
+  assert.deepStrictEqual(state.skips, { count: 1, required: 2, exhausted: false, voters: ['live2'] });
+  assert.strictEqual(state.players.find(p => p.socketId === 'live3').graceExpiresAt, Date.now() + 30_000);
+  m.rejoin('live3', 'live3-new');
+  assert.strictEqual(m.room.getPublicState().players.find(p => p.socketId === 'live3-new').graceExpiresAt, null);
+});
+
+matchTest('results say who forfeited only when that ended the match', {}, async m => {
+  m.drop('live2');
+  await m.wait(30);
+  const { payload } = m.io.events.find(e => e.event === 'game-over');
+  assert.strictEqual(payload.byForfeit, true);
+  assert.deepStrictEqual(payload.players.filter(p => p.forfeited).map(p => p.username), ['Player 2']);
+});
+
+matchTest('a match that is played out is not marked as a forfeit', {}, async m => {
+  player(m.room, 'live1').roundWins = 2;
+  m.endRoundWonBy('live1');
+  m.drop('live2');
+  await m.wait(20);
+  const { payload } = m.io.events.find(e => e.event === 'game-over');
+  assert.strictEqual(payload.byForfeit, false);
+});
+
 (async () => {
   let passed = 0;
 

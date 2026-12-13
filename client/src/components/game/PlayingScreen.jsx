@@ -13,6 +13,11 @@ import { calcScore } from '../../lib/scoring';
 import { formatTime as fmt, normalizeTitle as nt } from '../../lib/format';
 import styles from '../../pages/Game.module.css';
 
+const GAVE_UP_COST = {
+  clicks:   'You\u2019ll get the worst finisher\u2019s clicks plus 3.',
+  speedrun: 'You\u2019ll get the full round time.',
+};
+
 export default function PlayingScreen({
   pair,
   currentArticle,
@@ -50,6 +55,7 @@ export default function PlayingScreen({
   handleLinkClick,
   voteSkip,
   giveUp,
+  connectionLost,
   sendChat,
   reportChat,
   toggleMute,
@@ -174,22 +180,21 @@ export default function PlayingScreen({
       )}
 
       <div className={styles.articleArea}>
-        {!isSolo && sprintExpiresAt && sprintExpiresAt > now && (
+        {connectionLost ? (
+          <div className={`${styles.sprintBanner} ${styles.linkStatusPill}`} role="status">Reconnecting&hellip;</div>
+        ) : linkRejected ? (
+          <div className={`${styles.sprintBanner} ${styles.linkStatusPillError}`}>{linkRejected}</div>
+        ) : checkingLink ? (
+          <div className={`${styles.sprintBanner} ${styles.linkStatusPill}`}>Checking link&hellip;</div>
+        ) : !isSolo && sprintExpiresAt > now && (
           <div className={styles.sprintBanner}>
-            {iHaveFinished
+            {iHaveFinished && !iHaveGivenUp
               ? 'You finished'
               : (players.length === 2
                   ? `${players.find(p => p.finished && !p.gaveUp)?.username || 'Your opponent'} finished`
                   : 'Someone finished')
             } &middot; {Math.max(0, Math.ceil((sprintExpiresAt - now) / 1000))}s left
           </div>
-        )}
-
-        {checkingLink && (
-          <div className={`${styles.sprintBanner} ${styles.linkStatusPill}`}>Checking link&hellip;</div>
-        )}
-        {linkRejected && (
-          <div className={`${styles.sprintBanner} ${styles.linkStatusPillError}`}>{linkRejected}</div>
         )}
 
         <WikiArticle
@@ -202,6 +207,7 @@ export default function PlayingScreen({
           <div className={styles.gaveUpOverlay}>
             <div className={styles.spinner} />
             <p className={styles.gaveUpText}>You gave up this round.</p>
+            {GAVE_UP_COST[mpMode] && <p className={styles.gaveUpSub}>{GAVE_UP_COST[mpMode]}</p>}
             <p className={styles.gaveUpSub}>Waiting for the round to end...</p>
           </div>
         )}
@@ -228,7 +234,7 @@ export default function PlayingScreen({
             {iHaveFinished ? 'SKIP' : skipsExhausted ? 'SKIP (0 left)' : skipCount > 0 ? `SKIP (${skipCount}/${skipRequired})` : 'SKIP'}
           </button>
         )}
-        {!iHaveGivenUp && <button className={styles.giveUpBtn} onClick={giveUp}>Give Up</button>}
+        {!iHaveFinished && <button className={styles.giveUpBtn} onClick={giveUp}>Give Up</button>}
       </div>
 
       {!isSolo && chatEnabled && (

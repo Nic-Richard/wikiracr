@@ -12,6 +12,7 @@ export default function NativeShell() {
   const { enabled: motionEnabled } = useMotion();
   const [offline, setOffline] = useState(!navigator.onLine);
   const [leave, setLeave] = useState(false);
+  const roomCode = location.pathname.match(/^\/room\/([^/]+)/)?.[1];
   const inGame = /^\/(game|room|daily)(?:\/|$)/.test(location.pathname);
   useEffect(() => {
     if (!motionEnabled) return;
@@ -65,6 +66,6 @@ export default function NativeShell() {
   }, []);
   return <>
     {offline && <div className="native-offline" role="status">You’re offline. Reconnect to start or resume a race.</div>}
-    {leave && <div className="native-dialog-shade"><section className="native-dialog" role="alertdialog" aria-modal="true" aria-labelledby="leave-title"><h2 id="leave-title">Leave this game?</h2><p>Your current race will end. You can stay and keep playing.</p><div><button onClick={() => setLeave(false)} autoFocus>Keep playing</button><button className="danger" onClick={() => { setLeave(false); navigate('/'); }}>Leave game</button></div></section></div>}
+    {leave && <div className="native-dialog-shade"><section className="native-dialog" role="alertdialog" aria-modal="true" aria-labelledby="leave-title"><h2 id="leave-title">Leave this game?</h2><p>{roomCode ? `You'll forfeit the match unless you rejoin room ${roomCode} within 30 seconds.` : 'Your current race will end. You can stay and keep playing.'}</p><div><button onClick={() => setLeave(false)} autoFocus>Keep playing</button><button className="danger" onClick={() => { setLeave(false); navigate('/'); }}>Leave game</button></div></section></div>}
   </>;
 }

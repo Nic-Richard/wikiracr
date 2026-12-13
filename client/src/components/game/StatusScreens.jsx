@@ -52,12 +52,12 @@ export function SignInRequiredScreen({ code }) {
   );
 }
 
-export function ReconnectWaitScreen() {
+export function ReconnectWaitScreen({ matchEnding }) {
   return (
     <div className={styles.loading}>
       <div className={styles.errBox}>
         <p className={styles.errTitle}>You&rsquo;re back in</p>
-        <p className={styles.errMsg}>You forfeited the round you dropped during, but you&rsquo;re still in the match. Waiting for the next round to start...</p>
+        <p className={styles.errMsg}>{matchEnding ? 'The final results are coming up.' : 'The next round starts soon.'}</p>
         <div className={styles.spinner} />
       </div>
     </div>

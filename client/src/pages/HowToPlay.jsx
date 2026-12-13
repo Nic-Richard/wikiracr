@@ -62,12 +62,12 @@ const scoring = [
   },
   {
     title: 'Clicks mode',
-    body: 'Clicks mode ignores score and rewards the lowest total click count across the match.',
+    body: 'Clicks mode ignores score and rewards the lowest total click count across the match. If you don’t finish a round, you get the worst finisher’s clicks plus 3, or your own if higher. If nobody finishes, the round doesn’t count.',
     pro: true,
   },
   {
     title: 'Speedrun mode',
-    body: 'Speedrun cares about total time. The route can be ugly if it gets you there fast.',
+    body: 'Speedrun cares about total time. The route can be ugly if it gets you there fast. If you don’t finish a round, you get the full round time.',
     pro: true,
   },
   {
@@ -79,6 +79,10 @@ const scoring = [
     title: 'Knockout',
     body: 'Players start with HP. The top slice of the field is safe each round, and everyone else takes damage based on the gap from the safety score. Last player standing wins.',
     pro: true,
+  },
+  {
+    title: 'If you lose connection',
+    body: 'You have 30 seconds to get back into a multiplayer match before you forfeit. Refreshing the page keeps your place.',
   },
 ];
 

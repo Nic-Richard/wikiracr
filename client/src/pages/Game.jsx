@@ -76,6 +76,8 @@ export default function Game() {
   const [skipVoters, setSkipVoters]     = useState([]);
   const [skipsExhausted, setSkipsExhausted] = useState(false);
   const [eliminatedThisRound, setEliminatedThisRound] = useState([]);
+  const [connectionLost, setConnectionLost] = useState(false);
+  const [matchEnding, setMatchEnding] = useState(false);
   const [copyCodeLabel, setCopyCodeLabel] = useState('Copy code');
   const mpMode = roomState?.options?.mode || 'classic';
 
@@ -159,7 +161,7 @@ export default function Game() {
       setContinueCount, setContinueRequired, setIHaveContinued,
       setSprintExpiresAt, setEliminatedThisRound, setChatMessages, setResults,
       setPathReveal, setDisplayScore, setLoadError, setJoinError,
-      setNavHist, setHistIdx, setClicks, setElapsed,
+      setNavHist, setHistIdx, setClicks, setElapsed, setConnectionLost, setMatchEnding,
     });
   }
 
@@ -167,6 +169,7 @@ export default function Game() {
     const anyGrace = players.some(p => p.disconnected && p.graceExpiresAt);
     const lobbyCountdown = phase === 'lobby' && roomState?.options?.matchmaking && roomState?.lobbyAutoStartAt;
     if (!sprintExpiresAt && !anyGrace && !lobbyCountdown) return;
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [sprintExpiresAt, players, phase, roomState?.lobbyAutoStartAt, roomState?.options?.matchmaking]);
@@ -240,7 +243,8 @@ export default function Game() {
   }, [phase, clicks, navHist, histIdx, pair, isSpeedrun, speedrunRounds, roundNum, titlesMatch]);
 
   const handleLinkClickMulti = useCallback((toArticle) => {
-    if (phase !== 'playing' || checkingLink) return;
+    if (phase !== 'playing' || checkingLink || !socketRef.current?.connected) return;
+    if (players.find(p => p.socketId === socketId)?.finished) return;
     setCheckingLink(true);
     setLinkRejected(false);
     socketRef.current?.timeout(10000).emit('click-link', { to: toArticle }, (err, response) => {
@@ -254,11 +258,11 @@ export default function Game() {
         });
         setClicks(c => c + 1);
       } else {
-        setLinkRejected(response?.retry ? response.error : "That link isn't on this page, try again");
+        setLinkRejected(err ? 'Could not reach the server, try again' : response?.retry ? response.error : "That link isn't on this page, try again");
         setTimeout(() => setLinkRejected(false), 2500);
       }
     });
-  }, [phase, histIdx, checkingLink]);
+  }, [phase, histIdx, checkingLink, players, socketId]);
 
   const handleLinkClick = isSolo ? handleLinkClickSolo : handleLinkClickMulti;
 
@@ -275,7 +279,7 @@ export default function Game() {
   }
 
   function goBackMulti() {
-    if (phase !== 'playing' || histIdx <= 0) return;
+    if (phase !== 'playing' || histIdx <= 0 || !socketRef.current?.connected) return;
     const newIdx = histIdx - 1;
     socketRef.current?.timeout(10000).emit('nav-move', { to: navHist[newIdx] }, (err, response) => {
       if (!err && response?.ok) { setHistIdx(newIdx); setClicks(c => c + 1); }
@@ -283,7 +287,7 @@ export default function Game() {
   }
 
   function goForwardMulti() {
-    if (phase !== 'playing' || histIdx >= navHist.length - 1) return;
+    if (phase !== 'playing' || histIdx >= navHist.length - 1 || !socketRef.current?.connected) return;
     const newIdx = histIdx + 1;
     socketRef.current?.timeout(10000).emit('nav-move', { to: navHist[newIdx] }, (err, response) => {
       if (!err && response?.ok) { setHistIdx(newIdx); setClicks(c => c + 1); }
@@ -403,19 +407,19 @@ export default function Game() {
       finishSpeedrunEarly();
     } else if (isSolo) {
       finishSolo(clicks, true);
-    } else {
-      socketRef.current?.emit('give-up');
+    } else if (socketRef.current?.connected) {
+      socketRef.current.emit('give-up');
     }
   }
 
   function voteSkip() {
-    if (phase !== 'playing' || isSolo || skipVoters.includes(socketId) || skipsExhausted) return;
+    if (phase !== 'playing' || isSolo || skipVoters.includes(socketId) || skipsExhausted || !socketRef.current?.connected) return;
     if (players.find(p => p.socketId === socketId)?.finished) return;
     socketRef.current?.emit('vote-skip', () => {});
   }
 
   function continueRound() {
-    if (phase !== 'round-over' || iHaveContinued) return;
+    if (phase !== 'round-over' || iHaveContinued || !socketRef.current?.connected) return;
     setIHaveContinued(true);
     socketRef.current?.emit('continue-round', () => {});
   }
@@ -503,11 +507,15 @@ export default function Game() {
   }
 
   if (phase === 'reconnect-wait') {
-    return <ReconnectWaitScreen />;
+    return <ReconnectWaitScreen matchEnding={matchEnding} />;
   }
 
   if (phase === 'join-error') {
     return <ErrorScreen title="Can't join this room" message={joinError} />;
+  }
+
+  if (phase === 'seat-lost') {
+    return <ErrorScreen title="You're no longer in this match" message={joinError} />;
   }
 
   if (phase === 'seat-taken') {
@@ -599,6 +607,7 @@ export default function Game() {
         handleLinkClick={handleLinkClick}
         checkingLink={!isSolo && checkingLink}
         linkRejected={!isSolo && linkRejected}
+        connectionLost={!isSolo && connectionLost}
         voteSkip={voteSkip}
         giveUp={giveUp}
         sendChat={sendChat}
