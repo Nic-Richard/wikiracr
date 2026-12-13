@@ -53,6 +53,7 @@ function createRoom(socketId, user, options = {}) {
 function joinRoom(code, socketId, user) {
   const room = rooms.get(code.toUpperCase());
   if (!room) return { error: 'Room not found' };
+  if (room.state === 'results') return { error: 'This match has ended' };
   if (room.state !== 'lobby') return { error: 'Game already in progress' };
   const added = room.addPlayer(socketId, user);
   if (!added) return { error: 'Room is full' };
@@ -125,20 +126,28 @@ function clearDisconnectTimer(code, socketId) {
   disconnectTimers.delete(timerKey);
 }
 
+function removeDisconnected(room) {
+  const gone = Array.from(room.players.values()).filter(p => p.disconnected);
+  for (const { socketId } of gone) {
+    clearDisconnectTimer(room.code, socketId);
+    socketToRoom.delete(socketId);
+    room.removePlayer(socketId);
+  }
+  if (room.players.size === 0) rooms.delete(room.code);
+}
+
 function endMatch(io, room) {
   if (!room.inMatch()) return;
-  for (const player of room.players.values()) {
-    clearDisconnectTimer(room.code, player.socketId);
-    if (player.disconnected) socketToRoom.delete(player.socketId);
-  }
+  const results = room.pair ? room.getResults() : null;
+  removeDisconnected(room);
 
-  if (!room.pair) {
+  if (results) {
+    room.enterPhase('results');
+    io.to(room.code).emit('game-over', applyEloIfEligible(room, results));
+  } else {
     room.resetForRematch();
-    io.to(room.code).emit('room-updated', room.getPublicState());
-    return;
   }
-  room.enterPhase('results');
-  io.to(room.code).emit('game-over', applyEloIfEligible(room, room.getResults()));
+  io.to(room.code).emit('room-updated', room.getPublicState());
 }
 
 function endIfOneLeft(io, room) {
@@ -220,6 +229,7 @@ function attemptReconnect(io, socket, requestedCode = null) {
 
     clearDisconnectTimer(code, found.socketId);
     room.reattachPlayer(found.socketId, socket.id);
+    socketToRoom.delete(found.socketId);
     socketToRoom.set(socket.id, code);
     socket.join(code);
 

@@ -71,7 +71,7 @@ function setupSocketHandlers(io) {
         }
 
         const existingRoom = gm.getRoom(requestedCode);
-        if (existingRoom?.options?.matchmaking) {
+        if (existingRoom?.options?.matchmaking && existingRoom.state !== 'results') {
           return cb?.({ ok: false, error: 'This match is private.' });
         }
         if (existingRoom?.options?.isCustom && !socket.user.userId) {

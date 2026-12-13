@@ -27,8 +27,7 @@ export async function connectMultiplayerRoom({
   socket.on('room-updated', state => {
     setRoomState(state);
     setPlayers(state.players);
-
-    setPhase(prev => (state.state === 'lobby' || (prev !== 'playing' && prev !== 'results')) ? 'lobby' : prev);
+    if (state.state === 'lobby') setPhase('lobby');
   });
 
   socket.on('game-countdown', ({ seconds, pair: p, roundNum: rn, maxRounds: mr, standings: st }) => {

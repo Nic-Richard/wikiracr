@@ -138,6 +138,9 @@ class Room {
     this.players.set(newSocketId, player);
     if (player.userId) this.playerAccounts.set(newSocketId, player.userId);
     if (this.hostSocketId === oldSocketId) this.hostSocketId = newSocketId;
+    for (const votes of [this.skipVotes, this.continueVotes]) {
+      if (votes.delete(oldSocketId)) votes.add(newSocketId);
+    }
     return player;
   }
 
@@ -186,7 +189,7 @@ class Room {
     this.startTime = Date.now();
     this.skipVotes.clear();
     this.sprintExpiresAt = null;
-    for (const player of this.activePlayers()) {
+    for (const player of this.contenders()) {
       player.currentArticle = pair.start_title;
       player.path           = [pair.start_title];
       player.clicks         = 0;
@@ -215,20 +218,22 @@ class Room {
       return { count: this.skipVotes.size, required: 0, reached: false, exhausted: true, skipsUsed: this.skipsUsed, maxSkips: MAX_SKIPS, voters: Array.from(this.skipVotes) };
     }
     this.skipVotes.add(socketId);
-    const active   = this.activePlayers().length;
-    const required = Math.floor(active / 2) + 1;
-    const reached  = this.skipVotes.size >= required;
+    const active   = this.activePlayers();
+    const count    = active.filter(p => this.skipVotes.has(p.socketId)).length;
+    const required = Math.floor(active.length / 2) + 1;
+    const reached  = count >= required;
     if (reached) this.skipsUsed += 1;
-    return { count: this.skipVotes.size, required, reached, exhausted: false, skipsUsed: this.skipsUsed, maxSkips: MAX_SKIPS, voters: Array.from(this.skipVotes) };
+    return { count, required, reached, exhausted: false, skipsUsed: this.skipsUsed, maxSkips: MAX_SKIPS, voters: Array.from(this.skipVotes) };
   }
 
   voteContinue(socketId) {
     const player = this.players.get(socketId);
     if (!player || player.eliminated || player.disconnected || this.state !== 'round-over') return null;
     this.continueVotes.add(socketId);
-    const required = this.activePlayers().length;
-    const reached   = this.continueVotes.size >= required;
-    return { count: this.continueVotes.size, required, reached };
+    const active   = this.activePlayers();
+    const count    = active.filter(p => this.continueVotes.has(p.socketId)).length;
+    const required = active.length;
+    return { count, required, reached: count >= required };
   }
 
   handleNavMove(socketId, toArticle) {

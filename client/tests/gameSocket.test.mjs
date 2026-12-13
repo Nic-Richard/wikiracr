@@ -46,3 +46,20 @@ test('new connections wait for transport and stale initialization cannot rejoin'
   f.socket.emit('connect');
   assert.equal(f.joins.length, 1);
 });
+
+test('room updates only move players to the lobby when the room is in the lobby', async () => {
+  const f = fixture();
+  await f.start();
+  const phaseAfter = (roomState, phase) => {
+    f.socket.emit('room-updated', { state: roomState, players: [] });
+    const next = f.state.setPhase;
+    return typeof next === 'function' ? next(phase) : next;
+  };
+  f.state.setPhase = prev => prev;
+  assert.equal(phaseAfter('round-over', 'round-over'), 'round-over');
+  assert.equal(phaseAfter('countdown', 'preround'), 'preround');
+  assert.equal(phaseAfter('round-skipped', 'round-skipped'), 'round-skipped');
+  assert.equal(phaseAfter('playing', 'playing'), 'playing');
+  assert.equal(phaseAfter('results', 'results'), 'results');
+  assert.equal(phaseAfter('lobby', 'results'), 'lobby');
+});

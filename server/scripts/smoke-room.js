@@ -514,6 +514,95 @@ matchTest('rematch waits for the match to end and starts clean', {}, async m => 
   assert.strictEqual(m.room.pendingMatchOver, false);
 });
 
+matchTest('a host who drops out is replaced so the others can rematch', { maxPlayers: 3 }, async m => {
+  m.drop('live1');
+  await m.wait(31);
+  player(m.room, 'live2').roundWins = 2;
+  m.endRoundWonBy('live2');
+  await m.wait(20);
+  assert.strictEqual(m.room.state, 'results');
+  assert.strictEqual(m.room.hostSocketId, 'live2');
+  const last = m.io.events[m.io.events.length - 1];
+  assert.strictEqual(last.event, 'room-updated');
+  assert.strictEqual(last.payload.hostSocketId, 'live2');
+
+  assert.strictEqual(gm.rematch(m.io, m.room.code, 'live2').ok, true);
+  assert.deepStrictEqual([...m.room.players.keys()], ['live2', 'live3']);
+});
+
+matchTest('a player who dropped before the end can join the rematch', {}, async m => {
+  player(m.room, 'live1').roundWins = 2;
+  m.endRoundWonBy('live1');
+  m.drop('live2');
+  await m.wait(21);
+  assert.strictEqual(m.count('game-over'), 1);
+  assert.strictEqual(m.io.events.find(e => e.event === 'game-over').payload.players.length, 2);
+  assert.strictEqual(gm.rematch(m.io, m.room.code, 'live1').ok, true);
+  assert.ok(gm.joinRoom(m.room.code, 'live2-new', { userId: 'u2', username: 'Player 2' }).room);
+  await gm.startGame(m.io, m.room.code, 'live1');
+  await m.wait(40);
+  assert.strictEqual(m.room.state, 'playing');
+  assert.strictEqual(m.room.activePlayers().length, 2);
+});
+
+matchTest('the room is deleted once everyone has gone', {}, async m => {
+  m.drop('live1');
+  m.drop('live2');
+  await m.wait(31);
+  assert.strictEqual(gm.getRoom(m.room.code), undefined);
+});
+
+matchTest('the room is deleted when the last player leaves after a forfeit', {}, async m => {
+  m.drop('live1');
+  await m.wait(31);
+  assert.strictEqual(m.room.state, 'results');
+  m.drop('live2');
+  assert.strictEqual(gm.getRoom(m.room.code), undefined);
+});
+
+matchTest('returning after a countdown starts the new round fresh', { mode: 'score', rounds: 3 }, async m => {
+  m.endRoundWonBy('live1');
+  gm.handleContinueVote(m.io, 'live1');
+  gm.handleContinueVote(m.io, 'live2');
+  m.drop('live1');
+  await m.wait(4);
+  m.rejoin('live1', 'live1-new');
+  const p = player(m.room, 'live1-new');
+  assert.strictEqual(p.finished, false);
+  assert.strictEqual(p.score, 0);
+  assert.strictEqual(p.clicks, 0);
+  assert.deepStrictEqual(p.path, ['Alpha']);
+  assert.strictEqual(m.reach('live1-new').finished, true);
+  assert.strictEqual(gm.getRoomBySocket('live1'), null);
+});
+
+matchTest('reconnecting does not give a second continue vote', {}, async m => {
+  m.endRoundWonBy('live1');
+  gm.handleContinueVote(m.io, 'live1');
+  m.drop('live1');
+  m.rejoin('live1', 'live1-new');
+  assert.deepStrictEqual(gm.handleContinueVote(m.io, 'live1-new'), { count: 1, required: 2, reached: false });
+  assert.strictEqual(gm.handleContinueVote(m.io, 'live2').reached, true);
+});
+
+matchTest('reconnecting does not give a second skip vote', {}, async m => {
+  gm.handleSkipVote(m.io, 'live1');
+  m.drop('live1');
+  m.rejoin('live1', 'live1-new');
+  const vote = gm.handleSkipVote(m.io, 'live1-new');
+  assert.strictEqual(vote.count, 1);
+  assert.strictEqual(vote.reached, false);
+  assert.deepStrictEqual(vote.voters, ['live1-new']);
+});
+
+matchTest('votes from players who dropped do not count', { maxPlayers: 3 }, async m => {
+  m.endRoundWonBy('live1');
+  gm.handleContinueVote(m.io, 'live1');
+  m.drop('live1');
+  assert.strictEqual(gm.handleContinueVote(m.io, 'live2').reached, false);
+  assert.strictEqual(gm.handleContinueVote(m.io, 'live3').reached, true);
+});
+
 (async () => {
   let passed = 0;
 
