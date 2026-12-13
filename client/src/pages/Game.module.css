@@ -365,6 +365,8 @@
   .pathChips { max-height: 260px; width: 100%; align-items: center; }
   .shortestPathRow { justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; width: 100%; padding-bottom: 4px; }
   .shortestPathItem { flex-shrink: 0; }
+  .shortestPathItem:first-child { margin-left: auto; }
+  .shortestPathItem:last-child { margin-right: auto; }
   .shortestPathChip, .pathChip { max-width: 170px; padding: 6px 10px; font-size: 12px; }
   .resButtons { width: 100%; flex-direction: column; gap: 8px; }
   .resPrimary, .resSecondary { width: 100%; justify-content: center; padding: 12px 16px; font-size: 15px; }
