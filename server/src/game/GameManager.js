@@ -217,26 +217,29 @@ function finalizeForfeit(io, code, socketId) {
   }
 }
 
-function attemptReconnect(io, socket, requestedCode = null) {
-  const userId = socket.user?.userId;
-  if (!userId) return null;
-  const targetCode = requestedCode ? requestedCode.toUpperCase() : null;
+function attemptReconnect(io, socket, requestedCode, seatToken = null) {
+  const room = getRoom(requestedCode);
+  if (!room || room.state === 'results') return null;
+  const seat = room.findSeat(socket.user?.userId, seatToken);
+  if (!seat) return null;
 
-  for (const [code, room] of rooms) {
-    if (targetCode && code !== targetCode) continue;
-    const found = room.findDisconnectedByUserId(userId);
-    if (!found) continue;
+  const { code } = room;
+  const oldSocketId = seat.socketId;
+  clearDisconnectTimer(code, oldSocketId);
+  room.reattachPlayer(oldSocketId, socket.id);
+  socketToRoom.delete(oldSocketId);
+  socketToRoom.set(socket.id, code);
+  socket.join(code);
 
-    clearDisconnectTimer(code, found.socketId);
-    room.reattachPlayer(found.socketId, socket.id);
-    socketToRoom.delete(found.socketId);
-    socketToRoom.set(socket.id, code);
-    socket.join(code);
-
-    io.to(code).emit('room-updated', room.getPublicState());
-    return { code, room };
+  const oldSocket = io.sockets.sockets.get(oldSocketId);
+  if (oldSocket) {
+    oldSocket.leave(code);
+    oldSocket.emit('seat-taken');
+    oldSocket.disconnect(true);
   }
-  return null;
+
+  io.to(code).emit('room-updated', room.getPublicState());
+  return { code, room };
 }
 
 async function startGame(io, code, socketId) {

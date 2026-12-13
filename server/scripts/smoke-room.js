@@ -71,6 +71,7 @@ function makeIo(socketIds = []) {
       emitted: [],
       join(code) { this.joined.add(code); },
       leave(code) { this.joined.delete(code); },
+      disconnect() {},
       emit(event, payload) { this.emitted.push({ event, payload }); events.push({ target: id, event, payload }); },
     });
   }

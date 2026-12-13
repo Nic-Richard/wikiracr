@@ -3,12 +3,12 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { NativeApp, NativeBrowser, NativeMotion } from '../lib/platform';
 import { useMotion } from '../lib/MotionContext';
-import { resumeSocket, setSocketTokenGetter } from '../lib/socket';
+import { resumeSocket } from '../lib/socket';
 import './NativeShell.css';
 
 export default function NativeShell() {
   const location = useLocation(), navigate = useNavigate();
-  const { getToken, refresh } = useAuth();
+  const { refresh } = useAuth();
   const { enabled: motionEnabled } = useMotion();
   const [offline, setOffline] = useState(!navigator.onLine);
   const [leave, setLeave] = useState(false);
@@ -30,7 +30,6 @@ export default function NativeShell() {
     window.addEventListener('online', update); window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
-  useEffect(() => { setSocketTokenGetter(getToken); return () => setSocketTokenGetter(null); }, [getToken]);
   useEffect(() => {
     let stopped = false; const handles = [];
     const listen = async (event, callback) => {
@@ -52,7 +51,7 @@ export default function NativeShell() {
       resumeSocket();
     });
     return () => { stopped = true; handles.forEach(handle => handle.remove()); };
-  }, [getToken, refresh, inGame, location.pathname, navigate]);
+  }, [refresh, inGame, location.pathname, navigate]);
   useEffect(() => {
     const openExternal = event => {
       const link = event.target.closest?.('a[href]');

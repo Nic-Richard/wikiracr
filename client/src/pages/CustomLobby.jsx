@@ -69,18 +69,8 @@ export default function CustomLobby() {
 
   useEffect(() => {
     if (!isLoaded || !isPro) return;
-    let cancelled = false;
-
-    async function connect() {
-      const token = await getToken();
-      if (cancelled) return;
-
-      const userObj = { userId: user?.id || null, username: user?.username || user?.firstName || 'Player', isPro: true };
-      socketRef.current = connectSocket(userObj, token);
-    }
-
-    connect();
-    return () => { cancelled = true; };
+    const userObj = { userId: user?.id || null, username: user?.username || user?.firstName || 'Player', isPro: true };
+    socketRef.current = connectSocket(userObj, getToken);
   }, [isLoaded, isPro, user, getToken]);
 
   if (isLoaded && !isPro) return <Navigate to="/upgrade" replace />;

@@ -1,5 +1,18 @@
 import { connectSocket } from './socket';
 
+const SEAT_KEY = 'wikiracr-seat';
+
+function savedSeatToken(code) {
+  try {
+    const seat = JSON.parse(sessionStorage.getItem(SEAT_KEY));
+    return seat?.code === code ? seat.token : undefined;
+  } catch { return undefined; }
+}
+
+function saveSeatToken(code, token) {
+  try { sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code, token })); } catch {}
+}
+
 export async function connectMultiplayerRoom({
   user, isPro, getToken, navigate, code, isCancelled = () => false,
   socketRef, startTimeRef,
@@ -11,14 +24,14 @@ export async function connectMultiplayerRoom({
   setPathReveal, setDisplayScore, setLoadError, setJoinError,
   setNavHist, setHistIdx, setClicks, setElapsed,
 }) {
-  const token = user ? await getToken() : null;
-  if (isCancelled()) return;
   const userObj = {
     userId:   user?.id   || null,
     username: user?.username || user?.firstName || 'Guest',
     isPro,
   };
-  const socket = connectSocket(userObj, token);
+  const socket = connectSocket(userObj, getToken);
+  let seatToken = savedSeatToken(code);
+  let seatTaken = false;
   socketRef.current = socket;
   socket.removeAllListeners();
 
@@ -134,13 +147,19 @@ export async function connectMultiplayerRoom({
     navigate(`/room/${matchCode}`);
   });
 
+  socket.on('seat-taken', () => {
+    seatTaken = true;
+    setPhase('seat-taken');
+  });
+
   socket.on('kicked', () => {
     setPhase('kicked');
   });
 
   function joinRoom() {
-  if (isCancelled()) return;
-  socket.timeout(10000).emit('join-room', { code }, (err, response) => {
+  if (isCancelled() || seatTaken) return;
+  socket.timeout(10000).emit('join-room', { code, seatToken }, (err, response) => {
+    if (seatTaken) return;
     if (err || !response?.ok) {
       const { error, message } = response || {};
       if (error === 'ACCOUNT_REQUIRED') { setPhase('signin-required'); return; }
@@ -149,6 +168,10 @@ export async function connectMultiplayerRoom({
       return;
     }
     const { state } = response;
+    if (response.seatToken) {
+      seatToken = response.seatToken;
+      saveSeatToken(code, seatToken);
+    }
     setRoomState(state);
     setPlayers(state.players);
     if (state.state === 'lobby') {

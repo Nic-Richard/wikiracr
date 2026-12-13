@@ -510,6 +510,10 @@ export default function Game() {
     return <ErrorScreen title="Can't join this room" message={joinError} />;
   }
 
+  if (phase === 'seat-taken') {
+    return <ErrorScreen title="Match opened somewhere else" message="You're now playing this match in another tab or on another device." />;
+  }
+
   if (phase === 'kicked') {
     return <ErrorScreen title="Removed from lobby" message="The host removed you from this room." />;
   }

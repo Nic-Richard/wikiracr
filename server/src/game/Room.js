@@ -1,3 +1,4 @@
+const { randomBytes } = require('node:crypto');
 const {
   MODES,
   ROUND_OPTIONS,
@@ -59,6 +60,7 @@ class Room {
     this.players.set(socketId, {
       socketId,
       userId:    user.userId   || null,
+      seatToken: user.userId ? null : randomBytes(24).toString('base64url'),
       username:  user.username || 'Guest',
       isPro:     user.isPro    || false,
       currentArticle:   null,
@@ -121,12 +123,11 @@ class Room {
     }
   }
 
-  findDisconnectedByUserId(userId) {
-    if (!userId) return null;
-    for (const [socketId, player] of this.players) {
-      if (player.disconnected && !player.eliminated && player.userId === userId) return { socketId, player };
-    }
-    return null;
+  findSeat(userId, seatToken) {
+    const owned = this.contenders().filter(p => (
+      p.userId ? p.userId === userId : typeof seatToken === 'string' && p.seatToken === seatToken
+    ));
+    return owned.find(p => p.disconnected) || owned[0] || null;
   }
 
   reattachPlayer(oldSocketId, newSocketId) {

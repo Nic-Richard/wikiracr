@@ -52,22 +52,25 @@ function setupSocketHandlers(io) {
       cb?.({ ok: true, state: room.getPublicState() });
     });
 
-    socket.on('join-room', ({ code }, cb) => {
+    socket.on('join-room', ({ code, seatToken }, cb) => {
+      const replyJoined = room => cb?.({
+        ok: true,
+        state: room.getPublicState(),
+        seatToken: room.players.get(socket.id)?.seatToken || undefined,
+      });
       try {
         const requestedCode = code?.toUpperCase?.();
         if (!requestedCode) return cb?.({ ok: false, error: 'Room not found' });
 
-        const reconnected = gm.attemptReconnect(io, socket, requestedCode);
+        const already = gm.getRoomBySocket(socket.id);
+        if (already && already.code === requestedCode) return replyJoined(already);
+
+        const reconnected = gm.attemptReconnect(io, socket, requestedCode, seatToken);
         if (reconnected?.room) {
-          cb?.({ ok: true, state: reconnected.room.getPublicState() });
+          replyJoined(reconnected.room);
           // The client's join reply sets its screen, so the result has to come after it.
           gm.endIfOneLeft(io, reconnected.room);
           return;
-        }
-
-        const already = gm.getRoomBySocket(socket.id);
-        if (already && already.code === requestedCode) {
-          return cb?.({ ok: true, state: already.getPublicState() });
         }
 
         const existingRoom = gm.getRoom(requestedCode);
@@ -81,7 +84,7 @@ function setupSocketHandlers(io) {
         if (result.error) return cb?.({ ok: false, error: result.error });
         socket.join(requestedCode);
         io.to(requestedCode).emit('room-updated', result.room.getPublicState());
-        cb?.({ ok: true, state: result.room.getPublicState() });
+        replyJoined(result.room);
       } catch (err) {
         log.error('[join-room] unhandled error:', err);
         cb?.({ ok: false, error: 'Something went wrong, try again' });

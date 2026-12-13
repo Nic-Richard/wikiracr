@@ -86,25 +86,15 @@ export default function Menu() {
 
   useEffect(() => {
     if (!isLoaded) return;
-    let cancelled = false;
+    const userObj = { userId: user?.id || null, username: user?.username || user?.firstName || 'Guest', isPro };
+    const socket  = connectSocket(userObj, getToken);
+    socketRef.current = socket;
 
-    async function connect() {
-      const token = user ? await getToken() : null;
-      if (cancelled) return;
-
-      const userObj = { userId: user?.id || null, username: user?.username || user?.firstName || 'Guest', isPro };
-      const socket  = connectSocket(userObj, token);
-      socketRef.current = socket;
-
-      socket.on('match-found', ({ code }) => {
-        navigate(`/room/${code}`);
-      });
-    }
-
-    connect();
+    socket.on('match-found', ({ code }) => {
+      navigate(`/room/${code}`);
+    });
 
     return () => {
-      cancelled = true;
       socketRef.current?.off('match-found');
     };
   }, [isLoaded, user, isPro, getToken, navigate]);
